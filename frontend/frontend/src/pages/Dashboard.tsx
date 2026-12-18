@@ -1,4 +1,3 @@
-
 import {
   Activity,
   BrainCircuit,
@@ -13,6 +12,8 @@ import {
   Upload,
   Zap,
   ArrowRight,
+  ScanSearch,
+  History,
 } from "lucide-react";
 
 import { Link, NavLink } from "react-router-dom";
@@ -48,6 +49,26 @@ const features: Feature[] = [
     background: "bg-purple-500/10",
     to: "/code-quality",
     action: "Analyze code quality",
+  },
+  {
+    title: "AI Code Review",
+    description:
+      "Find bugs, security risks and performance problems using local AI.",
+    icon: ScanSearch,
+    color: "text-cyan-400",
+    background: "bg-cyan-500/10",
+    to: "/ai-code-review",
+    action: "Review your code",
+  },
+  {
+    title: "Review History",
+    description:
+      "View your previous AI code reviews and access saved review reports.",
+    icon: History,
+    color: "text-amber-400",
+    background: "bg-amber-500/10",
+    to: "/ai-code-review/history",
+    action: "View review history",
   },
   {
     title: "Security Scanner",
@@ -94,6 +115,7 @@ function Dashboard() {
             <h1 className="text-lg font-bold tracking-wide">
               CodePulse AI
             </h1>
+
             <p className="text-xs text-gray-500">
               Intelligent Code Analysis
             </p>
@@ -121,18 +143,25 @@ function Dashboard() {
             Code Quality
           </NavLink>
 
+          <NavLink to="/ai-code-review" className={navClass}>
+            <ScanSearch size={19} />
+            AI Code Review
+          </NavLink>
+
           <NavLink
-            to="/repositories"
+            to="/ai-code-review/history"
             className={navClass}
           >
+            <History size={19} />
+            Review History
+          </NavLink>
+
+          <NavLink to="/repositories" className={navClass}>
             <MessageSquareCode size={19} />
             AI Code Chat
           </NavLink>
 
-          <NavLink
-            to="/repositories"
-            className={navClass}
-          >
+          <NavLink to="/repositories" className={navClass}>
             <ShieldCheck size={19} />
             Security Analysis
           </NavLink>
@@ -143,6 +172,7 @@ function Dashboard() {
 
           <div className="mb-2 flex items-center gap-2 text-blue-400">
             <Sparkles size={17} />
+
             <span className="text-sm font-semibold">
               Powered by AI
             </span>
@@ -151,6 +181,7 @@ function Dashboard() {
           <p className="text-xs leading-5 text-gray-400">
             Local intelligence with Ollama and Qwen 2.5.
           </p>
+
         </div>
       </aside>
 
@@ -199,6 +230,7 @@ function Dashboard() {
 
               <h2 className="text-3xl font-bold leading-tight md:text-4xl">
                 Understand your codebase.
+
                 <span className="block text-blue-400">
                   Build better software.
                 </span>

@@ -15,8 +15,12 @@ urlpatterns = [
     path('api/analyzer/', include('analyzer.urls')),
 
     path('api/chat/', include('chat.urls')),
-    path("api/code-quality/", include("code_quality.urls")),
+
+    path('api/code-quality/', include('code_quality.urls')),
+
+    path('api/ai/', include('ai_engine.urls')),
 ]
+
 
 if settings.DEBUG:
     urlpatterns += static(
