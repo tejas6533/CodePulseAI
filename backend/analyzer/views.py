@@ -12,6 +12,7 @@ from repositories.models import Repository
 from .services import detect_project_structure
 from .quality import analyze_project_quality
 from .security import scan_project_security
+from .architecture import analyze_project_architecture
 
 from ai_engine.services import generate_code_explanation
 
@@ -270,4 +271,51 @@ class AIExplanationView(APIView):
             return Response(
                 {"error": str(error)},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
+
+class ProjectArchitectureView(APIView):
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+
+        try:
+            repository = Repository.objects.get(
+                id=pk,
+                user=request.user
+            )
+
+        except Repository.DoesNotExist:
+            return Response(
+                {"error": "Repository not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        extract_path = (
+            Path(settings.MEDIA_ROOT)
+            / "extracted"
+            / f"repository_{repository.id}"
+        )
+
+        if not extract_path.exists() or not extract_path.is_dir():
+            return Response(
+                {"error": "Please extract the repository first."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            result = analyze_project_architecture(extract_path)
+
+            return Response({
+                "message": "Project architecture analysis completed.",
+                "repository_id": repository.id,
+                "repository_name": repository.name,
+                "architecture": result,
+            })
+
+        except (ValueError, OSError) as error:
+            return Response(
+                {"error": str(error)},
+                status=status.HTTP_400_BAD_REQUEST
             )

@@ -1,3 +1,4 @@
+
 import {
   Activity,
   BrainCircuit,
@@ -14,6 +15,7 @@ import {
   ArrowRight,
   ScanSearch,
   History,
+  GitBranch,
 } from "lucide-react";
 
 import { Link, NavLink } from "react-router-dom";
@@ -39,6 +41,16 @@ const features: Feature[] = [
     background: "bg-blue-500/10",
     to: "/repositories",
     action: "Explore repositories",
+  },
+  {
+    title: "Project Architecture",
+    description:
+      "Explore frontend, backend, project layers and file dependencies through an interactive architecture map.",
+    icon: GitBranch,
+    color: "text-violet-400",
+    background: "bg-violet-500/10",
+    to: "/repositories/3/architecture",
+    action: "Explore project architecture",
   },
   {
     title: "Code Quality",
@@ -107,6 +119,7 @@ function Dashboard() {
       <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-white/10 bg-[#0c1020] p-5 lg:block">
 
         <Link to="/dashboard" className="mb-10 flex items-center gap-3">
+
           <div className="rounded-xl bg-blue-600 p-2">
             <BrainCircuit size={25} />
           </div>
@@ -120,6 +133,7 @@ function Dashboard() {
               Intelligent Code Analysis
             </p>
           </div>
+
         </Link>
 
         <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-500">
@@ -141,6 +155,15 @@ function Dashboard() {
           <NavLink to="/code-quality" className={navClass}>
             <Code2 size={19} />
             Code Quality
+          </NavLink>
+
+          {/* Project Architecture */}
+          <NavLink
+            to="/repositories/3/architecture"
+            className={navClass}
+          >
+            <GitBranch size={19} />
+            Project Architecture
           </NavLink>
 
           <NavLink to="/ai-code-review" className={navClass}>
@@ -183,7 +206,9 @@ function Dashboard() {
           </p>
 
         </div>
+
       </aside>
+
 
       {/* Main Content */}
       <main className="lg:ml-64">
@@ -214,7 +239,9 @@ function Dashboard() {
             <LogoutButton />
 
           </div>
+
         </header>
+
 
         <div className="space-y-8 p-6 md:p-10">
 
@@ -263,6 +290,7 @@ function Dashboard() {
 
           </section>
 
+
           {/* Features */}
           <section>
 
@@ -281,6 +309,7 @@ function Dashboard() {
               <Activity className="text-blue-400" />
 
             </div>
+
 
             <div className="grid gap-4 sm:grid-cols-2">
 
@@ -322,7 +351,9 @@ function Dashboard() {
               })}
 
             </div>
+
           </section>
+
 
           {/* Local AI Engine */}
           <section className="rounded-xl border border-white/10 bg-[#101522] p-6">
@@ -348,7 +379,9 @@ function Dashboard() {
               </span>
 
             </div>
+
           </section>
+
 
           {/* Footer */}
           <footer className="border-t border-white/10 pt-5 text-center text-xs text-gray-600">
@@ -356,7 +389,9 @@ function Dashboard() {
           </footer>
 
         </div>
+
       </main>
+
     </div>
   );
 }

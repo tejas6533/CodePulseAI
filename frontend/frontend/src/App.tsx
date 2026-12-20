@@ -12,6 +12,7 @@ import Dashboard from "./pages/Dashboard";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Repositories from "./pages/Repositories";
 import ProjectAnalysis from "./pages/ProjectAnalysis";
+import ArchitectureVisualizer from "./pages/ArchitectureVisualizer";
 import AIChat from "./pages/AIChat";
 import CodeQuality from "./pages/CodeQuality";
 import AICodeReview from "./pages/AICodeReview";
@@ -21,6 +22,7 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Public Routes */}
         <Route path="/" element={<Home />} />
 
         <Route
@@ -28,10 +30,17 @@ function App() {
           element={<Navigate to="/" replace />}
         />
 
-        <Route path="/register" element={<Register />} />
+        <Route
+          path="/register"
+          element={<Register />}
+        />
 
+        {/* Protected Routes */}
         <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<Dashboard />} />
+          <Route
+            path="/dashboard"
+            element={<Dashboard />}
+          />
 
           <Route
             path="/repositories"
@@ -43,7 +52,16 @@ function App() {
             element={<ProjectAnalysis />}
           />
 
-          <Route path="/chat/:id" element={<AIChat />} />
+          {/* Project Architecture Visualizer */}
+          <Route
+            path="/repositories/:id/architecture"
+            element={<ArchitectureVisualizer />}
+          />
+
+          <Route
+            path="/chat/:id"
+            element={<AIChat />}
+          />
 
           <Route
             path="/code-quality"
@@ -61,6 +79,7 @@ function App() {
           />
         </Route>
 
+        {/* Fallback Route */}
         <Route
           path="*"
           element={<Navigate to="/" replace />}
