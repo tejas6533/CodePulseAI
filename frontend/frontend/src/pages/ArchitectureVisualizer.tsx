@@ -1,7 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import {
   ReactFlow,
@@ -36,6 +36,7 @@ import {
   Server,
   X,
   Zap,
+  ChevronDown,
 } from "lucide-react";
 
 import {
@@ -43,6 +44,11 @@ import {
   type ArchitectureData,
   type ArchitectureNode,
 } from "../api/architecture";
+
+import {
+  getRepositories,
+  type Repository,
+} from "../api/repositories";
 
 interface ArchitectureNodeData extends Record<string, unknown> {
   label: string;
@@ -84,8 +90,24 @@ const getArchitectureGroup = (layer: string): ArchitectureGroup => {
   return "shared";
 };
 
+const getStatusLabel = (status: Repository["status"]): string => {
+  const labels: Record<Repository["status"], string> = {
+    PENDING: "Pending",
+    ANALYZING: "Analyzing",
+    COMPLETED: "Completed",
+    FAILED: "Failed",
+  };
+
+  return labels[status];
+};
+
 const ArchitectureVisualizer = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [repositoriesLoading, setRepositoriesLoading] = useState(true);
+  const [repositoriesError, setRepositoriesError] = useState("");
 
   const [architecture, setArchitecture] =
     useState<ArchitectureData | null>(null);
@@ -103,9 +125,35 @@ const ArchitectureVisualizer = () => {
   const [edges, setEdges, onEdgesChange] =
     useEdgesState<Edge>([]);
 
+  const currentRepositoryId = Number(id);
+
+  const selectedRepository = repositories.find(
+    (repository) => repository.id === currentRepositoryId
+  );
+
+  // Load all repositories belonging to the logged-in user.
+  const loadRepositories = async () => {
+    try {
+      setRepositoriesLoading(true);
+      setRepositoriesError("");
+
+      const data = await getRepositories();
+      setRepositories(data);
+    } catch (err) {
+      console.error("Repository loading error:", err);
+      setRepositoriesError("Unable to load your repositories.");
+    } finally {
+      setRepositoriesLoading(false);
+    }
+  };
+
+  // Load architecture for the selected repository.
   const loadArchitecture = async () => {
     if (!id || !Number.isInteger(Number(id)) || Number(id) <= 0) {
       setError("Invalid repository ID.");
+      setArchitecture(null);
+      setNodes([]);
+      setEdges([]);
       setLoading(false);
       return;
     }
@@ -113,14 +161,16 @@ const ArchitectureVisualizer = () => {
     try {
       setLoading(true);
       setError("");
+      setArchitecture(null);
+      setSelectedFile(null);
+      setNodes([]);
+      setEdges([]);
 
       const response = await getProjectArchitecture(Number(id));
       const data = response.architecture;
 
       setArchitecture(data);
-      setSelectedFile(null);
 
-      // Arrange files into three readable architecture groups.
       const groupIndexes: Record<ArchitectureGroup, number> = {
         frontend: 0,
         backend: 0,
@@ -198,16 +248,32 @@ const ArchitectureVisualizer = () => {
       console.error("Architecture loading error:", err);
 
       setError(
-        "Unable to load project architecture. Check that the repository is extracted and the backend is running."
+        "Unable to load project architecture. Check that the repository is extracted and analyzed."
       );
     } finally {
       setLoading(false);
     }
   };
 
+  // Fetch repositories when the page opens.
+  useEffect(() => {
+    void loadRepositories();
+  }, []);
+
+  // Reload architecture whenever the URL repository ID changes.
   useEffect(() => {
     void loadArchitecture();
   }, [id]);
+
+  const handleRepositoryChange = (
+    event: React.ChangeEvent<HTMLSelectElement>
+  ) => {
+    const repositoryId = event.target.value;
+
+    if (repositoryId) {
+      navigate(`/repositories/${repositoryId}/architecture`);
+    }
+  };
 
   const filteredFiles = useMemo(() => {
     if (!architecture) return [];
@@ -248,6 +314,103 @@ const ArchitectureVisualizer = () => {
     });
   };
 
+  // Repository loading state.
+  if (repositoriesLoading && repositories.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080d18] text-white">
+        <div className="text-center">
+          <LoaderCircle
+            className="mx-auto mb-4 animate-spin text-violet-400"
+            size={42}
+          />
+          <p className="text-slate-300">Loading repositories...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Repository loading error.
+  if (repositoriesError && repositories.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080d18] p-6">
+        <div className="w-full max-w-md rounded-2xl border border-red-500/20 bg-slate-900 p-8 text-center">
+          <X className="mx-auto mb-4 text-red-400" size={40} />
+
+          <h2 className="text-xl font-semibold text-white">
+            Repositories unavailable
+          </h2>
+
+          <p className="mt-3 text-sm text-slate-400">
+            {repositoriesError}
+          </p>
+
+          <button
+            onClick={() => void loadRepositories()}
+            className="mt-6 rounded-lg bg-violet-600 px-5 py-2.5 text-white hover:bg-violet-500"
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // No repositories available.
+  if (repositories.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080d18] p-6">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0c1322] p-8 text-center">
+          <FolderTree
+            className="mx-auto mb-4 text-violet-400"
+            size={42}
+          />
+
+          <h2 className="text-xl font-semibold text-white">
+            No repositories found
+          </h2>
+
+          <p className="mt-3 text-sm text-slate-400">
+            Add a repository before viewing its architecture.
+          </p>
+
+          <Link
+            to="/repositories"
+            className="mt-6 inline-block rounded-lg bg-violet-600 px-5 py-2.5 text-white hover:bg-violet-500"
+          >
+            Go to repositories
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Repository ID does not belong to the current user's repository list.
+  if (!selectedRepository) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080d18] p-6">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0c1322] p-8 text-center">
+          <X className="mx-auto mb-4 text-amber-400" size={40} />
+
+          <h2 className="text-xl font-semibold text-white">
+            Repository not found
+          </h2>
+
+          <p className="mt-3 text-sm text-slate-400">
+            Select one of your repositories to view its architecture.
+          </p>
+
+          <Link
+            to="/repositories"
+            className="mt-6 inline-block rounded-lg bg-violet-600 px-5 py-2.5 text-white hover:bg-violet-500"
+          >
+            Back to repositories
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Architecture loading state.
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#080d18] text-white">
@@ -256,9 +419,11 @@ const ArchitectureVisualizer = () => {
             className="mx-auto mb-4 animate-spin text-violet-400"
             size={42}
           />
+
           <p className="text-slate-300">
-            Analyzing project architecture...
+            Loading {selectedRepository.name} architecture...
           </p>
+
           <p className="mt-2 text-xs text-slate-500">
             Discovering files and dependencies
           </p>
@@ -267,21 +432,36 @@ const ArchitectureVisualizer = () => {
     );
   }
 
+  // Architecture unavailable state.
   if (error || !architecture) {
+    let statusMessage = error || "Architecture data was not found.";
+
+    if (selectedRepository.status === "PENDING") {
+      statusMessage =
+        "This repository is pending analysis. Extract and analyze it first.";
+    } else if (selectedRepository.status === "ANALYZING") {
+      statusMessage =
+        "This repository is currently being analyzed. Please try again shortly.";
+    } else if (selectedRepository.status === "FAILED") {
+      statusMessage =
+        "Repository analysis failed. Check the repository extraction and analysis logs.";
+    }
+
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#080d18] p-6">
         <div className="w-full max-w-md rounded-2xl border border-red-500/20 bg-slate-900 p-8 text-center">
-          <X
-            className="mx-auto mb-4 text-red-400"
-            size={40}
-          />
+          <X className="mx-auto mb-4 text-red-400" size={40} />
 
           <h2 className="text-xl font-semibold text-white">
             Architecture unavailable
           </h2>
 
           <p className="mt-3 text-sm text-slate-400">
-            {error || "Architecture data was not found."}
+            {statusMessage}
+          </p>
+
+          <p className="mt-3 text-xs text-slate-500">
+            Repository: {selectedRepository.name}
           </p>
 
           <button
@@ -328,13 +508,15 @@ const ArchitectureVisualizer = () => {
               <h1 className="text-lg font-bold md:text-xl">
                 Project Architecture
               </h1>
+
               <p className="text-xs text-slate-400">
                 Visual Code Intelligence
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+
             <span className="hidden items-center rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-400 sm:inline-flex">
               <CheckCircle2 size={14} className="mr-1.5" />
               Analysis completed
@@ -347,12 +529,77 @@ const ArchitectureVisualizer = () => {
               <RefreshCw size={15} />
               Refresh
             </button>
-          </div>
 
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-[1800px] space-y-6 p-5 md:p-8">
+
+        {/* Repository Selector */}
+
+        <section className="rounded-2xl border border-slate-800 bg-[#0c1322] p-5">
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
+
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-violet-400">
+                <FolderTree size={18} />
+                Select Repository
+              </div>
+
+              <p className="mt-1 text-xs text-slate-500">
+                Switch between your analyzed projects.
+              </p>
+            </div>
+
+            <div className="relative w-full sm:max-w-md">
+
+              <select
+                value={String(selectedRepository.id)}
+                onChange={handleRepositoryChange}
+                className="w-full appearance-none rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 pr-11 text-sm text-white outline-none transition focus:border-violet-500"
+              >
+                {repositories.map((repository) => (
+                  <option
+                    key={repository.id}
+                    value={String(repository.id)}
+                  >
+                    {repository.name} — {getStatusLabel(repository.status)}
+                  </option>
+                ))}
+              </select>
+
+              <ChevronDown
+                size={18}
+                className="pointer-events-none absolute right-4 top-3.5 text-slate-400"
+              />
+
+            </div>
+
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+
+            <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-400">
+              Repository ID: #{selectedRepository.id}
+            </span>
+
+            <span
+              className={`rounded-lg border px-3 py-2 ${
+                selectedRepository.status === "COMPLETED"
+                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+                  : selectedRepository.status === "FAILED"
+                    ? "border-red-500/20 bg-red-500/10 text-red-400"
+                    : "border-amber-500/20 bg-amber-500/10 text-amber-400"
+              }`}
+            >
+              Status: {getStatusLabel(selectedRepository.status)}
+            </span>
+
+          </div>
+
+        </section>
 
         {/* Project Overview */}
 
@@ -374,6 +621,7 @@ const ArchitectureVisualizer = () => {
         {/* Statistics */}
 
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
           <StatCard
             title="Total Files"
             value={architecture.total_files}
@@ -401,6 +649,7 @@ const ArchitectureVisualizer = () => {
             icon={<Zap size={20} />}
             color="amber"
           />
+
         </section>
 
         {/* Architecture Map */}
@@ -410,6 +659,7 @@ const ArchitectureVisualizer = () => {
           <div className="border-b border-slate-800 px-5 py-5">
 
             <div className="flex flex-wrap items-center justify-between gap-4">
+
               <div>
                 <h3 className="flex items-center gap-2 font-semibold">
                   <GitBranch size={19} className="text-violet-400" />
@@ -427,11 +677,11 @@ const ArchitectureVisualizer = () => {
                 <Legend color="#fbbf24" label="Configuration" />
                 <Legend color="#94a3b8" label="Other" />
               </div>
+
             </div>
 
-            {/* Architecture Group Labels */}
-
             <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
+
               <GroupCard
                 title="Frontend"
                 description="Pages, components and API services"
@@ -452,6 +702,7 @@ const ArchitectureVisualizer = () => {
                 color="#fbbf24"
                 icon={<Layers3 size={19} />}
               />
+
             </div>
           </div>
 
@@ -539,10 +790,7 @@ const ArchitectureVisualizer = () => {
           <div className="rounded-2xl border border-slate-800 bg-[#0c1322] p-5">
 
             <div className="flex items-center gap-2">
-              <FolderTree
-                size={19}
-                className="text-violet-400"
-              />
+              <FolderTree size={19} className="text-violet-400" />
 
               <h3 className="font-semibold">
                 Project Files
@@ -558,9 +806,7 @@ const ArchitectureVisualizer = () => {
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(event) =>
-                  setSearchTerm(event.target.value)
-                }
+                onChange={(event) => setSearchTerm(event.target.value)}
                 placeholder="Search project files..."
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-white outline-none placeholder:text-slate-500 focus:border-violet-500"
               />
@@ -619,10 +865,7 @@ const ArchitectureVisualizer = () => {
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Server
-                  size={19}
-                  className="text-cyan-400"
-                />
+                <Server size={19} className="text-cyan-400" />
 
                 <h3 className="font-semibold">
                   Architecture Details
@@ -822,9 +1065,7 @@ const StatCard = ({
   return (
     <div className="rounded-xl border border-slate-800 bg-[#0c1322] p-5">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-400">
-          {title}
-        </p>
+        <p className="text-sm text-slate-400">{title}</p>
 
         <div className={`rounded-lg p-2 ${colorClasses[color]}`}>
           {icon}

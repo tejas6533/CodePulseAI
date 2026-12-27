@@ -4,22 +4,58 @@ from django.contrib.auth.models import User
 from repositories.models import Repository
 
 
-class ChatMessage(models.Model):
-    ROLE_CHOICES = [
-        ('USER', 'User'),
-        ('AI', 'AI'),
-    ]
-
+class ChatConversation(models.Model):
     user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
-        related_name='chat_messages'
+        related_name="chat_conversations"
     )
 
     repository = models.ForeignKey(
         Repository,
         on_delete=models.CASCADE,
-        related_name='chat_messages'
+        related_name="chat_conversations"
+    )
+
+    title = models.CharField(
+        max_length=255,
+        default="New Chat"
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"{self.title} - {self.repository.name}"
+
+
+class ChatMessage(models.Model):
+    ROLE_CHOICES = [
+        ("USER", "User"),
+        ("AI", "AI"),
+    ]
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="chat_messages"
+    )
+
+    repository = models.ForeignKey(
+        Repository,
+        on_delete=models.CASCADE,
+        related_name="chat_messages"
+    )
+
+    conversation = models.ForeignKey(
+        ChatConversation,
+        on_delete=models.CASCADE,
+        related_name="messages",
+        null=True,
+        blank=True
     )
 
     role = models.CharField(
@@ -32,7 +68,7 @@ class ChatMessage(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['created_at']
+        ordering = ["created_at"]
 
     def __str__(self):
         return f"{self.role} - {self.repository.name}"

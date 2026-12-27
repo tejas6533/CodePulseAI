@@ -1,4 +1,3 @@
-
 import re
 from pathlib import Path
 
@@ -32,7 +31,6 @@ IGNORED_FILES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
 }
 
-# Increased limits to prevent important source files being excluded.
 MAX_FILES = 28
 MAX_FILE_CHARACTERS = 9000
 MAX_TOTAL_CHARACTERS = 65000
@@ -222,12 +220,6 @@ def normalize_path(path):
 def is_priority_path(relative_path, priority_path):
     """
     Match both exact files and directory priority paths.
-
-    Example:
-    backend/repositories/migrations/0001_initial.py
-
-    matches:
-    backend/repositories/migrations/
     """
 
     original_priority = str(priority_path).replace("\\", "/")
@@ -283,11 +275,9 @@ def get_priority_files(intents, question):
     if "protected_route" in intents:
         return PROTECTED_ROUTE_FILES.copy()
 
-    # Backend authentication.
     if "authentication" in intents:
         priority_files.extend(BACKEND_AUTH_PRIORITY_FILES)
 
-    # Registration.
     if "registration" in intents and not registration_excluded:
         priority_files.extend([
             "backend/accounts/views.py",
@@ -297,11 +287,9 @@ def get_priority_files(intents, question):
             "backend/config/urls.py",
         ])
 
-    # Database and relationships.
     if "database" in intents:
         priority_files.extend(BACKEND_DATABASE_PRIORITY_FILES)
 
-    # API endpoints.
     if "api" in intents:
         priority_files.extend([
             "backend/config/urls.py",
@@ -311,15 +299,12 @@ def get_priority_files(intents, question):
             "backend/analyzer/urls.py",
         ])
 
-    # AI files.
     if "ai" in intents:
         priority_files.extend(AI_PRIORITY_FILES)
 
-    # Frontend files only when the user asks about frontend.
     if "frontend" in intents:
         priority_files.extend(FRONTEND_AUTH_PRIORITY_FILES)
 
-    # Remove duplicates without changing order.
     return list(dict.fromkeys(priority_files))
 
 
@@ -465,6 +450,7 @@ def collect_repository_files(extract_path):
             )
 
         path = normalize_path(relative_path)
+
         files[path] = {
             "path": relative_path,
             "content": content,
@@ -516,7 +502,6 @@ def select_repository_files(
             ),
         })
 
-    # Priority files always come first.
     candidates.sort(
         key=lambda item: (
             item["priority_rank"],
@@ -546,8 +531,6 @@ def select_repository_files(
             break
 
         if len(content) > remaining:
-            # Do not include partial files.
-            # This prevents incomplete source from misleading the AI.
             continue
 
         selected.append(item)
@@ -608,7 +591,6 @@ def extract_jwt_lifetime(settings_content, setting_name, unit):
         return int(match.group(1))
 
     return None
-
 
 # ============================================================
 # DETERMINISTIC BACKEND OVERVIEW
@@ -1254,13 +1236,22 @@ def build_authentication_answer(extract_path):
     """
 
     return build_backend_overview_answer(extract_path)
-
-
 # ============================================================
 # MAIN REPOSITORY QUESTION HANDLER
 # ============================================================
 
-def answer_repository_question(repository, question):
+def answer_repository_question(
+    repository,
+    question,
+    conversation_history=None,
+):
+    """
+    Answer repository questions using actual source code.
+
+    conversation_history:
+        Optional list of previous ChatMessage objects.
+        Only the latest 10 messages are included in the AI prompt.
+    """
 
     extract_path = (
         Path(settings.MEDIA_ROOT)
@@ -1307,6 +1298,28 @@ def answer_repository_question(repository, question):
     repository_code = "\n".join(repository_code_parts)
 
     # --------------------------------------------------------
+    # CONVERSATION HISTORY
+    # --------------------------------------------------------
+
+    history_text = ""
+
+    if conversation_history:
+        history_parts = []
+
+        for item in conversation_history[-10:]:
+            role = (
+                "User"
+                if item.role == "USER"
+                else "CodePulse AI"
+            )
+
+            history_parts.append(
+                f"{role}: {item.message}"
+            )
+
+        history_text = "\n".join(history_parts)
+
+    # --------------------------------------------------------
     # DEBUG OUTPUT
     # --------------------------------------------------------
 
@@ -1332,6 +1345,10 @@ def answer_repository_question(repository, question):
 
     print("\nTotal selected files:", len(selected_paths))
     print("Total context characters:", total_characters)
+    print(
+        "Conversation history messages:",
+        len(conversation_history) if conversation_history else 0,
+    )
     print("========================================\n")
 
     # --------------------------------------------------------
@@ -1344,8 +1361,6 @@ def answer_repository_question(repository, question):
         )
         return build_protected_route_answer(extract_path)
 
-    # Backend combined registration/authentication/database
-    # questions must not depend on the LLM's interpretation.
     backend_overview_intents = {
         "authentication",
         "registration",
@@ -1358,7 +1373,6 @@ def answer_repository_question(repository, question):
         )
         return build_backend_overview_answer(extract_path)
 
-    # Authentication questions use verified source analysis.
     if (
         "authentication" in intents
         and "frontend" not in intents
@@ -1379,7 +1393,10 @@ You are CodePulse AI, a repository code analysis assistant.
 REPOSITORY:
 {repository.name}
 
-USER QUESTION:
+PREVIOUS CONVERSATION:
+{history_text}
+
+CURRENT USER QUESTION:
 {question}
 
 DETECTED INTENTS:
@@ -1390,6 +1407,17 @@ SELECTED SOURCE FILES:
 
 ACTUAL SOURCE CODE:
 {repository_code}
+
+CONVERSATION RULES:
+
+1. Use previous messages only to understand follow-up questions.
+2. Answer the current question, not an earlier question.
+3. If the user says "it", "this", "that", or asks a follow-up,
+   use the previous conversation to understand the reference.
+4. Always verify technical answers using the supplied repository source code.
+5. Do not treat previous AI answers as proof that a feature exists.
+6. If previous messages conflict with the actual source code,
+   trust the actual source code.
 
 STRICT RULES:
 
@@ -1433,6 +1461,7 @@ Be accurate and concise.
     result = generate_code_explanation(
         combined_code,
         filename=repository.name,
+        question=question,
     )
 
     if (

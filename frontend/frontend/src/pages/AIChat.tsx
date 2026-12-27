@@ -1,20 +1,27 @@
 
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Bot,
   Code2,
   Loader2,
   MessageSquare,
+  Plus,
   Send,
   Sparkles,
+  Trash2,
   User,
+  X,
 } from "lucide-react";
 
 import {
-  askRepositoryQuestion,
-  getChatHistory,
+  askConversationQuestion,
+  createConversation,
+  deleteConversation,
+  getConversationHistory,
+  getConversations,
+  type ChatConversation,
   type ChatMessage,
 } from "../api/chat";
 
@@ -28,6 +35,7 @@ import { getApiErrorMessage } from "../api/errors";
 function AIChat() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const repositoryId = Number(id);
   const validRepositoryId =
@@ -35,92 +43,118 @@ function AIChat() {
     Number.isInteger(repositoryId) &&
     repositoryId > 0;
 
+  const conversationParam = searchParams.get("conversation");
+  const activeConversationId =
+    conversationParam && /^\d+$/.test(conversationParam)
+      ? Number(conversationParam)
+      : null;
+
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [selectedRepository, setSelectedRepository] =
     useState<Repository | null>(null);
 
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState("");
 
   const [loadingRepositories, setLoadingRepositories] = useState(true);
+  const [loadingConversations, setLoadingConversations] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [sending, setSending] = useState(false);
+  const [creatingConversation, setCreatingConversation] = useState(false);
 
   const [error, setError] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Load repositories
+  // Load repositories and conversations.
   useEffect(() => {
     let active = true;
 
-    async function loadRepositories() {
+    async function loadInitialData() {
       try {
         if (!validRepositoryId) {
           setError("Invalid repository ID.");
           return;
         }
 
-        const data = await getRepositories();
+        const repositoryData = await getRepositories();
 
         if (!active) return;
 
-        setRepositories(data);
+        setRepositories(repositoryData);
 
-        const repository = data.find(
+        const repository = repositoryData.find(
           (item) => item.id === repositoryId
         );
 
-        if (repository) {
-          setSelectedRepository(repository);
-        } else {
+        if (!repository) {
           setSelectedRepository(null);
-          setError("Repository not found. Please select a valid repository.");
+          setError("Repository not found.");
+          return;
         }
+
+        setSelectedRepository(repository);
+
+        setLoadingConversations(true);
+
+        const conversationData = await getConversations(repository.id);
+
+        if (!active) return;
+
+        setConversations(conversationData.results);
       } catch (err) {
         if (active) {
           setError(
             getApiErrorMessage(
               err,
-              "Unable to load repositories. Please try again."
+              "Unable to load chat data. Please try again."
             )
           );
         }
       } finally {
         if (active) {
           setLoadingRepositories(false);
+          setLoadingConversations(false);
         }
       }
     }
 
-    loadRepositories();
+    void loadInitialData();
 
     return () => {
       active = false;
     };
   }, [repositoryId, validRepositoryId]);
 
-  // Load chat history
+  // Load the selected conversation.
   useEffect(() => {
-    const repository = selectedRepository;
-
-    if (!repository) return;
-
     let active = true;
 
     async function loadHistory() {
+      if (!activeConversationId) {
+        setMessages([]);
+        setError("");
+        return;
+      }
+
       setLoadingHistory(true);
       setError("");
       setMessages([]);
 
       try {
-       if (!repository) {
-  return;
-}
-
-const response = await getChatHistory(repository.id);
+        const response = await getConversationHistory(
+          activeConversationId
+        );
 
         if (active) {
+          if (response.repository_id !== repositoryId) {
+            setError("This conversation belongs to another repository.");
+            setSearchParams({});
+            return;
+          }
+
           setMessages(response.history);
         }
       } catch (err) {
@@ -128,7 +162,7 @@ const response = await getChatHistory(repository.id);
           setError(
             getApiErrorMessage(
               err,
-              "Unable to load chat history. Please try again."
+              "Unable to load conversation history."
             )
           );
         }
@@ -139,30 +173,128 @@ const response = await getChatHistory(repository.id);
       }
     }
 
-    loadHistory();
+    void loadHistory();
 
     return () => {
       active = false;
     };
-  }, [selectedRepository]);
+  }, [activeConversationId, repositoryId, setSearchParams]);
 
-  // Scroll to latest message
+  // Scroll to latest message.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: "smooth",
     });
   }, [messages, sending]);
 
-  // Send question
+  // Refresh conversation list.
+  async function refreshConversations() {
+    if (!selectedRepository) return;
+
+    const response = await getConversations(selectedRepository.id);
+    setConversations(response.results);
+  }
+
+  // Create new conversation.
+  async function handleNewChat() {
+    if (!selectedRepository || creatingConversation) return;
+
+    setCreatingConversation(true);
+    setError("");
+
+    try {
+      const response = await createConversation(selectedRepository.id);
+
+      await refreshConversations();
+
+      setQuestion("");
+      setMessages([]);
+
+      setSearchParams({
+        conversation: String(response.id),
+      });
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          "Unable to create a new conversation."
+        )
+      );
+    } finally {
+      setCreatingConversation(false);
+    }
+  }
+
+  // Open an existing conversation.
+  function handleSelectConversation(conversationId: number) {
+    setQuestion("");
+    setSearchParams({
+      conversation: String(conversationId),
+    });
+
+    setSidebarOpen(false);
+  }
+
+  // Delete conversation.
+  async function handleDeleteConversation(
+    conversationId: number,
+    event: React.MouseEvent<HTMLButtonElement>
+  ) {
+    event.stopPropagation();
+
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this conversation?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await deleteConversation(conversationId);
+
+      setConversations((previous) =>
+        previous.filter((item) => item.id !== conversationId)
+      );
+
+      if (activeConversationId === conversationId) {
+        setSearchParams({});
+        setMessages([]);
+      }
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          "Unable to delete this conversation."
+        )
+      );
+    }
+  }
+
+  // Change repository.
+  function handleRepositoryChange(value: string) {
+    const nextRepositoryId = Number(value);
+
+    if (!nextRepositoryId) return;
+
+    navigate(`/chat/${nextRepositoryId}`);
+    setSidebarOpen(true);
+    setMessages([]);
+    setConversations([]);
+  }
+
+  // Send message.
   async function handleSend(
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
 
     const trimmedQuestion = question.trim();
-    const repository = selectedRepository;
 
-    if (!trimmedQuestion || !repository || sending) {
+    if (
+      !trimmedQuestion ||
+      !activeConversationId ||
+      !selectedRepository ||
+      sending
+    ) {
       return;
     }
 
@@ -184,8 +316,8 @@ const response = await getChatHistory(repository.id);
     setSending(true);
 
     try {
-      const response = await askRepositoryQuestion(
-        repository.id,
+      const response = await askConversationQuestion(
+        activeConversationId,
         trimmedQuestion
       );
 
@@ -200,7 +332,15 @@ const response = await getChatHistory(repository.id);
         ...previous,
         aiMessage,
       ]);
+
+      await refreshConversations();
     } catch (err) {
+      setMessages((previous) =>
+        previous.filter(
+          (message) => message.id !== temporaryMessage.id
+        )
+      );
+
       setError(
         getApiErrorMessage(
           err,
@@ -214,17 +354,13 @@ const response = await getChatHistory(repository.id);
     }
   }
 
-  // Change repository
-  function handleRepositoryChange(repositoryId: string) {
-    if (!repositoryId) return;
+  const activeConversation = conversations.find(
+    (conversation) => conversation.id === activeConversationId
+  );
 
-    navigate(`/chat/${repositoryId}`);
-  }
-
-  // Loading screen
   if (loadingRepositories) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-[#080d19] text-slate-300">
         <Loader2 className="mr-3 h-5 w-5 animate-spin" />
         Loading repositories...
       </div>
@@ -232,12 +368,10 @@ const response = await getChatHistory(repository.id);
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#080d19] text-slate-100">
-
+    <div className="flex h-screen flex-col overflow-hidden bg-[#080d19] text-slate-100">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-white/10 bg-slate-950/80 px-5 py-4">
+      <header className="flex h-[68px] shrink-0 items-center justify-between border-b border-white/10 bg-slate-950/80 px-4 sm:px-6">
         <div className="flex items-center gap-3">
-
           <button
             onClick={() => navigate("/repositories")}
             className="rounded-xl border border-white/10 p-2 text-slate-300 transition hover:bg-white/10"
@@ -254,9 +388,8 @@ const response = await getChatHistory(repository.id);
             <h1 className="text-lg font-bold">
               CodePulse AI Chat
             </h1>
-
             <p className="text-xs text-slate-400">
-              Ask questions about your codebase
+              Separate conversations for your repositories
             </p>
           </div>
         </div>
@@ -267,78 +400,188 @@ const response = await getChatHistory(repository.id);
         </div>
       </header>
 
-      {/* Main */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6">
+      {/* Main layout */}
+      <div className="flex min-h-0 flex-1">
+        {/* Sidebar */}
+        <aside
+          className={`${
+            sidebarOpen ? "flex" : "hidden"
+          } w-full shrink-0 flex-col border-r border-white/10 bg-slate-950/60 md:flex md:w-[290px]`}
+        >
+          <div className="border-b border-white/10 p-4">
+            <button
+              onClick={() => void handleNewChat()}
+              disabled={!selectedRepository || creatingConversation}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+            >
+              {creatingConversation ? (
+                <Loader2 size={17} className="animate-spin" />
+              ) : (
+                <Plus size={18} />
+              )}
+              New Chat
+            </button>
+          </div>
 
-        {/* Repository Selector */}
-        <section className="mb-5 rounded-2xl border border-white/10 bg-slate-900/60 p-4">
+          <div className="border-b border-white/10 p-4">
+            <label className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-400">
+              <Code2 size={15} className="text-violet-400" />
+              SELECT REPOSITORY
+            </label>
 
-          <label className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-300">
-            <Code2 size={16} className="text-violet-400" />
-            Select Repository
-          </label>
-
-          <select
-            value={selectedRepository?.id ?? ""}
-            onChange={(event) =>
-              handleRepositoryChange(event.target.value)
-            }
-            className="w-full rounded-xl border border-white/10 bg-slate-950 px-4 py-3 text-sm text-white outline-none focus:border-violet-500"
-          >
-            <option value="" disabled>
-              Choose a repository
-            </option>
-
-            {repositories.map((repository) => (
-              <option
-                key={repository.id}
-                value={repository.id}
-              >
-                {repository.name}
+            <select
+              value={selectedRepository?.id ?? ""}
+              onChange={(event) =>
+                handleRepositoryChange(event.target.value)
+              }
+              className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-3 text-sm text-white outline-none focus:border-violet-500"
+            >
+              <option value="" disabled>
+                Choose repository
               </option>
-            ))}
-          </select>
 
-          {selectedRepository && (
-            <p className="mt-2 text-xs text-slate-500">
-              Chatting with: {selectedRepository.name}
-            </p>
-          )}
-        </section>
+              {repositories.map((repository) => (
+                <option
+                  key={repository.id}
+                  value={repository.id}
+                >
+                  {repository.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {/* Chat Window */}
-        <section className="flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/40">
+          <div className="flex items-center justify-between px-4 pb-2 pt-5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Recent conversations
+            </h2>
+            <MessageSquare size={15} className="text-slate-500" />
+          </div>
 
-          {/* Chat Header */}
-          <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
+          <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+            {loadingConversations ? (
+              <div className="flex justify-center py-8 text-slate-400">
+                <Loader2 size={19} className="animate-spin" />
+              </div>
+            ) : conversations.length === 0 ? (
+              <p className="px-2 py-6 text-center text-xs leading-6 text-slate-500">
+                No conversations yet.
+                <br />
+                Click New Chat to start.
+              </p>
+            ) : (
+              conversations.map((conversation) => {
+                const isActive =
+                  conversation.id === activeConversationId;
+
+                return (
+                  <div
+                    key={conversation.id}
+                    onClick={() =>
+                      handleSelectConversation(conversation.id)
+                    }
+                    className={`group flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-3 transition ${
+                      isActive
+                        ? "border-violet-500/30 bg-violet-500/10"
+                        : "border-transparent hover:bg-white/[0.05]"
+                    }`}
+                  >
+                    <MessageSquare
+                      size={16}
+                      className="shrink-0 text-violet-400"
+                    />
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-200">
+                        {conversation.title}
+                      </p>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        {conversation.total_messages} messages
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={(event) =>
+                        void handleDeleteConversation(
+                          conversation.id,
+                          event
+                        )
+                      }
+                      className="rounded-lg p-2 text-slate-500 opacity-100 transition hover:bg-red-500/10 hover:text-red-400 md:opacity-0 md:group-hover:opacity-100"
+                      title="Delete conversation"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Chat area */}
+        <main className="flex min-w-0 flex-1 flex-col">
+          {/* Chat header */}
+          <div className="flex shrink-0 items-center gap-3 border-b border-white/10 px-4 py-4 sm:px-6">
+            <button
+              onClick={() => setSidebarOpen((previous) => !previous)}
+              className="rounded-lg border border-white/10 p-2 text-slate-300 hover:bg-white/10 md:hidden"
+              title="Toggle sidebar"
+            >
+              {sidebarOpen ? <X size={17} /> : <MessageSquare size={17} />}
+            </button>
 
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
               <Sparkles size={19} />
             </div>
 
-            <div>
-              <h2 className="text-sm font-semibold">
-                Repository Assistant
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold">
+                {activeConversation?.title || "New Conversation"}
               </h2>
-
               <p className="text-xs text-slate-500">
-                Understand, explore and debug your project
+                {selectedRepository?.name || "Repository Assistant"}
               </p>
             </div>
           </div>
 
           {/* Messages */}
           <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-
             {loadingHistory ? (
               <div className="flex items-center justify-center py-16 text-sm text-slate-400">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Loading chat history...
+                Loading conversation...
+              </div>
+            ) : !activeConversationId ? (
+              <div className="flex min-h-full flex-col items-center justify-center py-12 text-center">
+                <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-violet-400/20 bg-violet-500/10 text-violet-400">
+                  <Bot size={38} />
+                </div>
+
+                <h2 className="text-2xl font-bold">
+                  Your AI coding assistant
+                </h2>
+
+                <p className="mt-3 max-w-md text-sm leading-6 text-slate-400">
+                  Start a new conversation to explore your codebase.
+                  Your previous conversations will remain saved in the sidebar.
+                </p>
+
+                <button
+                  onClick={() => void handleNewChat()}
+                  disabled={!selectedRepository || creatingConversation}
+                  className="mt-7 flex items-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+                >
+                  {creatingConversation ? (
+                    <Loader2 size={17} className="animate-spin" />
+                  ) : (
+                    <Plus size={18} />
+                  )}
+                  Start New Chat
+                </button>
               </div>
             ) : messages.length === 0 ? (
-
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-
+              <div className="flex min-h-full flex-col items-center justify-center py-12 text-center">
                 <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-400">
                   <MessageSquare size={30} />
                 </div>
@@ -349,11 +592,10 @@ const response = await getChatHistory(repository.id);
 
                 <p className="mt-2 max-w-md text-sm leading-6 text-slate-400">
                   Ask CodePulse AI to explain your repository,
-                  understand Python files, or help you investigate code.
+                  understand Python files, or help investigate code.
                 </p>
 
                 <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">
-
                   {[
                     "Explain the project architecture",
                     "Explain the Django models",
@@ -368,12 +610,9 @@ const response = await getChatHistory(repository.id);
                       {suggestion}
                     </button>
                   ))}
-
                 </div>
               </div>
-
             ) : (
-
               messages.map((message) => {
                 const isUser = message.role === "USER";
 
@@ -384,7 +623,6 @@ const response = await getChatHistory(repository.id);
                       isUser ? "flex-row-reverse" : "flex-row"
                     }`}
                   >
-
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                         isUser
@@ -406,36 +644,31 @@ const response = await getChatHistory(repository.id);
                           : "rounded-tl-sm border border-white/10 bg-slate-800 text-slate-200"
                       }`}
                     >
-
                       <p className="whitespace-pre-wrap break-words text-sm leading-7">
                         {message.message}
                       </p>
 
                       <p
                         className={`mt-2 text-[10px] ${
-                          isUser
-                            ? "text-blue-100/60"
-                            : "text-slate-500"
+                          isUser ? "text-blue-100/60" : "text-slate-500"
                         }`}
                       >
-                        {new Date(
-                          message.created_at
-                        ).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {new Date(message.created_at).toLocaleTimeString(
+                          [],
+                          {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          }
+                        )}
                       </p>
-
                     </div>
                   </div>
                 );
               })
             )}
 
-            {/* AI Thinking */}
             {sending && (
               <div className="flex items-center gap-3">
-
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
                   <Bot size={19} />
                 </div>
@@ -444,12 +677,10 @@ const response = await getChatHistory(repository.id);
                   <Loader2 size={15} className="animate-spin" />
                   CodePulse AI is thinking...
                 </div>
-
               </div>
             )}
 
             <div ref={bottomRef} />
-
           </div>
 
           {/* Error */}
@@ -459,33 +690,30 @@ const response = await getChatHistory(repository.id);
             </div>
           )}
 
-          {/* Message Input */}
+          {/* Input */}
           <form
             onSubmit={handleSend}
-            className="border-t border-white/10 bg-slate-950/50 p-4"
+            className="shrink-0 border-t border-white/10 bg-slate-950/50 p-4"
           >
-
-            <div className="flex items-end gap-3 rounded-2xl border border-white/10 bg-slate-900 p-2 focus-within:border-violet-500/60">
-
+            <div className="mx-auto flex max-w-5xl items-end gap-3 rounded-2xl border border-white/10 bg-slate-900 p-2 focus-within:border-violet-500/60">
               <textarea
                 value={question}
-                onChange={(event) =>
-                  setQuestion(event.target.value)
-                }
+                onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey
-                  ) {
+                  if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Ask something about your code..."
+                placeholder={
+                  activeConversationId
+                    ? "Ask something about your code..."
+                    : "Create a new chat to start asking questions..."
+                }
                 rows={2}
                 maxLength={2000}
                 disabled={
-                  !selectedRepository ||
+                  !activeConversationId ||
                   sending ||
                   loadingHistory
                 }
@@ -496,7 +724,7 @@ const response = await getChatHistory(repository.id);
                 type="submit"
                 disabled={
                   !question.trim() ||
-                  !selectedRepository ||
+                  !activeConversationId ||
                   sending ||
                   loadingHistory
                 }
@@ -509,16 +737,14 @@ const response = await getChatHistory(repository.id);
                   <Send size={18} />
                 )}
               </button>
-
             </div>
 
             <p className="mt-2 text-center text-[11px] text-slate-500">
               Enter to send · Shift + Enter for a new line · Maximum 2000 characters
             </p>
-
           </form>
-        </section>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }
