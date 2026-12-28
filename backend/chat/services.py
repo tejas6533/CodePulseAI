@@ -1263,6 +1263,14 @@ def answer_repository_question(
         raise ValueError(
             "Repository files have not been extracted."
         )
+    direct_file_answer = build_direct_file_answer(
+     extract_path,
+     question,
+   )
+
+    if direct_file_answer is not None:
+      print("CodePulse AI: Direct repository file retrieval.")
+    return direct_file_answer
 
     question_keywords = get_question_keywords(question)
     intents = detect_intents(question)
@@ -1473,3 +1481,285 @@ Be accurate and concise.
         )
 
     return result["explanation"]
+
+
+# ============================================================
+# DIRECT FILE RETRIEVAL
+# ============================================================
+
+DIRECT_FILE_MAX_BYTES = 1024 * 1024
+
+DIRECT_FILE_REQUEST_TERMS = [
+    "send me",
+    "show me",
+    "give me",
+    "get me",
+    "open file",
+    "display file",
+    "complete code",
+    "full code",
+    "complete source",
+    "full source",
+    "source code of",
+    "code of",
+]
+
+
+def is_direct_file_request(question):
+    question_lower = question.lower()
+
+    has_file_path = bool(
+        re.search(
+            r"[A-Za-z0-9_.-]+(?:[/\\][A-Za-z0-9_.-]+)+",
+            question,
+        )
+    )
+
+    has_request_term = any(
+        term in question_lower
+        for term in DIRECT_FILE_REQUEST_TERMS
+    )
+
+    return has_file_path and has_request_term
+
+
+def get_requested_file_path(question):
+    matches = re.findall(
+        r"[A-Za-z0-9_.-]+(?:[/\\][A-Za-z0-9_.-]+)+",
+        question,
+    )
+
+    for match in matches:
+        candidate = match.replace("\\", "/").strip("/")
+
+        if "." in Path(candidate).name:
+            return candidate
+
+    return None
+
+
+def is_safe_direct_file(relative_path):
+    path = Path(relative_path)
+
+    if path.is_absolute() or ".." in path.parts:
+        return False
+
+    if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        return False
+
+    if any(
+        part.lower() in IGNORED_DIRECTORIES
+        for part in path.parts
+    ):
+        return False
+
+    filename = path.name.lower()
+
+    if filename in IGNORED_FILES:
+        return False
+
+    if filename.startswith(".env"):
+        return False
+
+    if path.suffix.lower() in {
+        ".pem", ".key", ".p12", ".pfx",
+    }:
+        return False
+
+    return True
+
+
+def find_direct_repository_file(extract_path, requested_path):
+    requested = requested_path.replace("\\", "/").strip("/")
+    requested_normalized = normalize_path(requested)
+
+    requested_object = Path(requested)
+
+    if not is_safe_direct_file(requested_object):
+        return {
+            "status": "unsafe",
+            "message": "This file path is not allowed.",
+        }
+
+    # First, check the exact requested location.
+    exact_path = extract_path / requested_object
+
+    if exact_path.is_file() and not exact_path.is_symlink():
+        candidates = [exact_path]
+    else:
+        # Support ZIP archives containing an extra root folder.
+        candidates = []
+
+        for file_path in extract_path.rglob(requested_object.name):
+            if not file_path.is_file() or file_path.is_symlink():
+                continue
+
+            try:
+                relative_path = file_path.relative_to(extract_path)
+            except ValueError:
+                continue
+
+            if not is_safe_direct_file(relative_path):
+                continue
+
+            normalized = normalize_path(relative_path)
+
+            if normalized.endswith("/" + requested_normalized):
+                candidates.append(file_path)
+
+    valid_candidates = []
+
+    root_resolved = extract_path.resolve()
+
+    for file_path in candidates:
+        try:
+            resolved = file_path.resolve()
+            resolved.relative_to(root_resolved)
+        except (OSError, ValueError):
+            continue
+
+        if not resolved.is_file():
+            continue
+
+        if not is_safe_direct_file(
+            resolved.relative_to(root_resolved)
+        ):
+            continue
+
+        valid_candidates.append(resolved)
+
+    # Remove duplicate paths.
+    valid_candidates = list(dict.fromkeys(valid_candidates))
+
+    if not valid_candidates:
+        return {
+            "status": "not_found",
+            "message": (
+                f"The file `{requested}` was not found "
+                "in the selected repository."
+            ),
+        }
+
+    if len(valid_candidates) > 1:
+        matching_paths = [
+            str(path.relative_to(root_resolved)).replace("\\", "/")
+            for path in valid_candidates[:10]
+        ]
+
+        return {
+            "status": "ambiguous",
+            "message": (
+                f"Multiple files match `{requested}`. "
+                "Please specify the exact path:\n\n"
+                + "\n".join(
+                    f"- `{path}`" for path in matching_paths
+                )
+            ),
+        }
+
+    file_path = valid_candidates[0]
+
+    if file_path.stat().st_size > DIRECT_FILE_MAX_BYTES:
+        return {
+            "status": "too_large",
+            "message": (
+                f"`{requested}` exceeds the direct retrieval "
+                "limit of 1 MB. It has not been truncated."
+            ),
+        }
+
+    try:
+        content = file_path.read_text(
+            encoding="utf-8",
+            errors="strict",
+        )
+    except (OSError, UnicodeDecodeError):
+        return {
+            "status": "unreadable",
+            "message": (
+                f"`{requested}` exists, but it could not be "
+                "read as a UTF-8 text file."
+            ),
+        }
+
+    relative_path = file_path.relative_to(root_resolved)
+
+    return {
+        "status": "found",
+        "path": str(relative_path).replace("\\", "/"),
+        "content": content,
+    }
+
+
+def get_code_language(file_path):
+    extension = Path(file_path).suffix.lower()
+
+    languages = {
+        ".py": "python",
+        ".ts": "typescript",
+        ".tsx": "tsx",
+        ".js": "javascript",
+        ".jsx": "jsx",
+        ".html": "html",
+        ".css": "css",
+        ".scss": "scss",
+        ".json": "json",
+        ".yaml": "yaml",
+        ".yml": "yaml",
+        ".toml": "toml",
+        ".md": "markdown",
+        ".sql": "sql",
+        ".xml": "xml",
+        ".cls": "apex",
+        ".trigger": "apex",
+        ".page": "html",
+        ".component": "html",
+        ".cmp": "html",
+        ".app": "html",
+    }
+
+    return languages.get(extension, "text")
+
+
+def build_direct_file_answer(extract_path, question):
+    if not is_direct_file_request(question):
+        return None
+
+    requested_path = get_requested_file_path(question)
+
+    if not requested_path:
+        return (
+            "Please provide the repository file path. "
+            "For example: `backend/accounts/views.py`."
+        )
+
+    result = find_direct_repository_file(
+        extract_path,
+        requested_path,
+    )
+
+    if result["status"] != "found":
+        return result["message"]
+
+    file_path = result["path"]
+    content = result["content"]
+    language = get_code_language(file_path)
+
+    # Use a fence longer than any backtick sequence in the file.
+    longest_backticks = max(
+        (
+            len(match.group(0))
+            for match in re.finditer(r"`+", content)
+        ),
+        default=2,
+    )
+    fence = "`" * max(3, longest_backticks + 1)
+
+    return (
+        f"## Complete source code\n\n"
+        f"**File:** `{file_path}`\n\n"
+        f"**Source:** Actual repository file\n\n"
+        f"{fence}{language}\n"
+        f"{content}\n"
+        f"{fence}"
+    )

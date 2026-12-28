@@ -1,6 +1,7 @@
 
+import traceback
+
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -11,6 +12,23 @@ from repositories.models import Repository
 from .models import ChatMessage, ChatConversation
 from .serializers import ChatQuestionSerializer
 from .services import answer_repository_question
+
+
+def validate_ai_answer(answer):
+    """
+    Ensure the AI response is always a valid, non-empty string.
+    """
+
+    if answer is None:
+        return "I couldn't generate an answer. Please try again."
+
+    if not isinstance(answer, str):
+        answer = str(answer)
+
+    if not answer.strip():
+        return "I couldn't generate an answer. Please try again."
+
+    return answer
 
 
 class RepositoryConversationListView(APIView):
@@ -26,7 +44,7 @@ class RepositoryConversationListView(APIView):
         conversations = ChatConversation.objects.filter(
             repository=repository,
             user=request.user
-        )
+        ).order_by("-updated_at")
 
         results = []
 
@@ -46,6 +64,7 @@ class RepositoryConversationListView(APIView):
             "total": len(results),
             "results": results
         })
+
 
     def post(self, request, pk):
         repository = get_object_or_404(
@@ -83,6 +102,12 @@ class ConversationChatView(APIView):
 
         question = serializer.validated_data["question"].strip()
 
+        if not question:
+            return Response(
+                {"error": "Question cannot be empty."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         conversation = get_object_or_404(
             ChatConversation,
             id=conversation_id,
@@ -92,11 +117,27 @@ class ConversationChatView(APIView):
         repository = conversation.repository
 
         try:
-            ai_answer = answer_repository_question(
-                repository,
-                question
+            # Get the previous conversation messages.
+            previous_messages = list(
+                ChatMessage.objects.filter(
+                    conversation=conversation,
+                    user=request.user
+                ).order_by("-created_at", "-id")[:10]
             )
 
+            previous_messages.reverse()
+
+            # Generate the AI response.
+            ai_answer = answer_repository_question(
+                repository,
+                question,
+                conversation_history=previous_messages
+            )
+
+            # Validate the AI response before database insertion.
+            ai_answer = validate_ai_answer(ai_answer)
+
+            # Save user question.
             ChatMessage.objects.create(
                 user=request.user,
                 repository=repository,
@@ -105,6 +146,7 @@ class ConversationChatView(APIView):
                 message=question
             )
 
+            # Save AI response.
             ChatMessage.objects.create(
                 user=request.user,
                 repository=repository,
@@ -113,8 +155,10 @@ class ConversationChatView(APIView):
                 message=ai_answer
             )
 
+            # Update conversation title.
             if conversation.title == "New Chat":
                 conversation.title = question[:60]
+
                 if len(question) > 60:
                     conversation.title += "..."
 
@@ -129,20 +173,33 @@ class ConversationChatView(APIView):
             }, status=status.HTTP_200_OK)
 
         except ValueError as error:
+            print(f"Chat validation error: {error}")
+
             return Response(
                 {"error": str(error)},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
         except RuntimeError as error:
+            print(f"Chat runtime error: {error}")
+            traceback.print_exc()
+
             return Response(
                 {"error": str(error)},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
 
-        except Exception:
+        except Exception as error:
+            print("\n========== CODEPULSE CHAT ERROR ==========")
+            print(f"Error: {error}")
+            traceback.print_exc()
+            print("==========================================\n")
+
             return Response(
-                {"error": "AI response generation failed. Please try again."},
+                {
+                    "error": str(error),
+                    "message": "AI response generation failed."
+                },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -159,7 +216,7 @@ class ConversationHistoryView(APIView):
 
         messages = conversation.messages.filter(
             user=request.user
-        ).order_by("created_at")
+        ).order_by("created_at", "id")
 
         history = []
 
@@ -200,7 +257,6 @@ class ConversationDetailView(APIView):
 
 # ============================================================
 # LEGACY CHAT ENDPOINTS
-# Keep these for existing frontend compatibility.
 # ============================================================
 
 class RepositoryChatView(APIView):
@@ -217,6 +273,12 @@ class RepositoryChatView(APIView):
 
         question = serializer.validated_data["question"].strip()
 
+        if not question:
+            return Response(
+                {"error": "Question cannot be empty."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         repository = get_object_or_404(
             Repository,
             id=pk,
@@ -228,6 +290,8 @@ class RepositoryChatView(APIView):
                 repository,
                 question
             )
+
+            ai_answer = validate_ai_answer(ai_answer)
 
             ChatMessage.objects.create(
                 user=request.user,
@@ -248,7 +312,7 @@ class RepositoryChatView(APIView):
                 "repository_id": repository.id,
                 "question": question,
                 "answer": ai_answer
-            })
+            }, status=status.HTTP_200_OK)
 
         except ValueError as error:
             return Response(
@@ -257,9 +321,26 @@ class RepositoryChatView(APIView):
             )
 
         except RuntimeError as error:
+            print(f"Legacy chat runtime error: {error}")
+            traceback.print_exc()
+
             return Response(
                 {"error": str(error)},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
+        except Exception as error:
+            print("\n========== LEGACY CHAT ERROR ==========")
+            print(f"Error: {error}")
+            traceback.print_exc()
+            print("=======================================\n")
+
+            return Response(
+                {
+                    "error": str(error),
+                    "message": "AI response generation failed."
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
 
@@ -277,7 +358,7 @@ class ChatHistoryView(APIView):
             user=request.user,
             repository=repository,
             conversation__isnull=True
-        ).order_by("created_at")
+        ).order_by("created_at", "id")
 
         history = []
 

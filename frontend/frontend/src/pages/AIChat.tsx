@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Bot,
   Code2,
+  Copy,
+  Check,
   Loader2,
   MessageSquare,
   Plus,
@@ -32,29 +34,169 @@ import {
 
 import { getApiErrorMessage } from "../api/errors";
 
+// ============================================================
+// CODE MESSAGE COMPONENT
+// Displays normal text and formatted code blocks.
+// ============================================================
+
+interface MessagePart {
+  type: "text" | "code";
+  content: string;
+  language?: string;
+  key: number;
+}
+
+function CodeMessageContent({ message }: { message: string }) {
+  const [copiedBlock, setCopiedBlock] = useState<number | null>(null);
+
+  const codeBlockPattern =
+    /```([a-zA-Z0-9_+#.-]*)[ \t]*\n?([\s\S]*?)```/g;
+
+  const parts: MessagePart[] = [];
+
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = codeBlockPattern.exec(message)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({
+        type: "text",
+        content: message.slice(lastIndex, match.index),
+        key: parts.length,
+      });
+    }
+
+    parts.push({
+      type: "code",
+      language: match[1] || "text",
+      content: match[2].replace(/\n$/, ""),
+      key: parts.length,
+    });
+
+    lastIndex = codeBlockPattern.lastIndex;
+  }
+
+  if (lastIndex < message.length || parts.length === 0) {
+    parts.push({
+      type: "text",
+      content: message.slice(lastIndex),
+      key: parts.length,
+    });
+  }
+
+  async function handleCopy(code: string, key: number) {
+    try {
+      await navigator.clipboard.writeText(code);
+
+      setCopiedBlock(key);
+
+      window.setTimeout(() => {
+        setCopiedBlock((current) =>
+          current === key ? null : current
+        );
+      }, 1800);
+    } catch {
+      setCopiedBlock(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3 text-sm leading-7">
+      {parts.map((part) => {
+        if (part.type === "text") {
+          if (!part.content) return null;
+
+          return (
+            <p
+              key={part.key}
+              className="whitespace-pre-wrap break-words"
+            >
+              {part.content}
+            </p>
+          );
+        }
+
+        return (
+          <div
+            key={part.key}
+            className="overflow-hidden rounded-xl border border-white/10 bg-[#080d19]"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 bg-slate-950/80 px-3 py-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-violet-300">
+                {part.language}
+              </span>
+
+              <button
+                type="button"
+                onClick={() =>
+                  void handleCopy(part.content, part.key)
+                }
+                className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-slate-300 transition hover:bg-white/10 hover:text-white"
+                title="Copy code"
+              >
+                {copiedBlock === part.key ? (
+                  <>
+                    <Check
+                      size={14}
+                      className="text-emerald-400"
+                    />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy size={14} />
+                    Copy code
+                  </>
+                )}
+              </button>
+            </div>
+
+            <pre className="max-h-[600px] overflow-auto p-4 text-xs leading-6 text-slate-200 sm:text-sm">
+              <code>{part.content}</code>
+            </pre>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ============================================================
+// MAIN AI CHAT COMPONENT
+// ============================================================
+
 function AIChat() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const repositoryId = Number(id);
+
   const validRepositoryId =
     id !== undefined &&
     Number.isInteger(repositoryId) &&
     repositoryId > 0;
 
   const conversationParam = searchParams.get("conversation");
+
   const activeConversationId =
     conversationParam && /^\d+$/.test(conversationParam)
       ? Number(conversationParam)
       : null;
 
+  // ============================================================
+  // STATE
+  // ============================================================
+
   const [repositories, setRepositories] = useState<Repository[]>([]);
+
   const [selectedRepository, setSelectedRepository] =
     useState<Repository | null>(null);
 
-  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [conversations, setConversations] =
+    useState<ChatConversation[]>([]);
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+
   const [question, setQuestion] = useState("");
 
   const [loadingRepositories, setLoadingRepositories] = useState(true);
@@ -68,7 +210,10 @@ function AIChat() {
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Load repositories and conversations.
+  // ============================================================
+  // LOAD REPOSITORIES AND CONVERSATIONS
+  // ============================================================
+
   useEffect(() => {
     let active = true;
 
@@ -128,7 +273,10 @@ function AIChat() {
     };
   }, [repositoryId, validRepositoryId]);
 
-  // Load the selected conversation.
+  // ============================================================
+  // LOAD SELECTED CONVERSATION HISTORY
+  // ============================================================
+
   useEffect(() => {
     let active = true;
 
@@ -180,22 +328,32 @@ function AIChat() {
     };
   }, [activeConversationId, repositoryId, setSearchParams]);
 
-  // Scroll to latest message.
+  // ============================================================
+  // AUTO SCROLL TO LATEST MESSAGE
+  // ============================================================
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: "smooth",
     });
   }, [messages, sending]);
 
-  // Refresh conversation list.
+  // ============================================================
+  // REFRESH CONVERSATION LIST
+  // ============================================================
+
   async function refreshConversations() {
     if (!selectedRepository) return;
 
     const response = await getConversations(selectedRepository.id);
+
     setConversations(response.results);
   }
 
-  // Create new conversation.
+  // ============================================================
+  // CREATE NEW CONVERSATION
+  // ============================================================
+
   async function handleNewChat() {
     if (!selectedRepository || creatingConversation) return;
 
@@ -225,9 +383,13 @@ function AIChat() {
     }
   }
 
-  // Open an existing conversation.
+  // ============================================================
+  // OPEN EXISTING CONVERSATION
+  // ============================================================
+
   function handleSelectConversation(conversationId: number) {
     setQuestion("");
+
     setSearchParams({
       conversation: String(conversationId),
     });
@@ -235,7 +397,10 @@ function AIChat() {
     setSidebarOpen(false);
   }
 
-  // Delete conversation.
+  // ============================================================
+  // DELETE CONVERSATION
+  // ============================================================
+
   async function handleDeleteConversation(
     conversationId: number,
     event: React.MouseEvent<HTMLButtonElement>
@@ -269,19 +434,26 @@ function AIChat() {
     }
   }
 
-  // Change repository.
+  // ============================================================
+  // CHANGE REPOSITORY
+  // ============================================================
+
   function handleRepositoryChange(value: string) {
     const nextRepositoryId = Number(value);
 
     if (!nextRepositoryId) return;
 
     navigate(`/chat/${nextRepositoryId}`);
+
     setSidebarOpen(true);
     setMessages([]);
     setConversations([]);
   }
 
-  // Send message.
+  // ============================================================
+  // SEND CHAT MESSAGE
+  // ============================================================
+
   async function handleSend(
     event: React.FormEvent<HTMLFormElement>
   ) {
@@ -354,9 +526,17 @@ function AIChat() {
     }
   }
 
+  // ============================================================
+  // ACTIVE CONVERSATION
+  // ============================================================
+
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId
   );
+
+  // ============================================================
+  // LOADING SCREEN
+  // ============================================================
 
   if (loadingRepositories) {
     return (
@@ -367,11 +547,18 @@ function AIChat() {
     );
   }
 
+  // ============================================================
+  // MAIN UI
+  // ============================================================
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#080d19] text-slate-100">
-      {/* Header */}
+
+      {/* HEADER */}
+
       <header className="flex h-[68px] shrink-0 items-center justify-between border-b border-white/10 bg-slate-950/80 px-4 sm:px-6">
         <div className="flex items-center gap-3">
+
           <button
             onClick={() => navigate("/repositories")}
             className="rounded-xl border border-white/10 p-2 text-slate-300 transition hover:bg-white/10"
@@ -388,10 +575,12 @@ function AIChat() {
             <h1 className="text-lg font-bold">
               CodePulse AI Chat
             </h1>
+
             <p className="text-xs text-slate-400">
               Separate conversations for your repositories
             </p>
           </div>
+
         </div>
 
         <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:flex">
@@ -400,14 +589,20 @@ function AIChat() {
         </div>
       </header>
 
-      {/* Main layout */}
+      {/* MAIN LAYOUT */}
+
       <div className="flex min-h-0 flex-1">
-        {/* Sidebar */}
+
+        {/* SIDEBAR */}
+
         <aside
           className={`${
             sidebarOpen ? "flex" : "hidden"
           } w-full shrink-0 flex-col border-r border-white/10 bg-slate-950/60 md:flex md:w-[290px]`}
         >
+
+          {/* NEW CHAT */}
+
           <div className="border-b border-white/10 p-4">
             <button
               onClick={() => void handleNewChat()}
@@ -419,9 +614,12 @@ function AIChat() {
               ) : (
                 <Plus size={18} />
               )}
+
               New Chat
             </button>
           </div>
+
+          {/* SELECT REPOSITORY */}
 
           <div className="border-b border-white/10 p-4">
             <label className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-400">
@@ -451,14 +649,20 @@ function AIChat() {
             </select>
           </div>
 
+          {/* CONVERSATION TITLE */}
+
           <div className="flex items-center justify-between px-4 pb-2 pt-5">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Recent conversations
             </h2>
+
             <MessageSquare size={15} className="text-slate-500" />
           </div>
 
+          {/* CONVERSATION LIST */}
+
           <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+
             {loadingConversations ? (
               <div className="flex justify-center py-8 text-slate-400">
                 <Loader2 size={19} className="animate-spin" />
@@ -495,6 +699,7 @@ function AIChat() {
                       <p className="truncate text-sm font-medium text-slate-200">
                         {conversation.title}
                       </p>
+
                       <p className="mt-1 text-[10px] text-slate-500">
                         {conversation.total_messages} messages
                       </p>
@@ -516,19 +721,28 @@ function AIChat() {
                 );
               })
             )}
+
           </div>
         </aside>
 
-        {/* Chat area */}
+        {/* CHAT AREA */}
+
         <main className="flex min-w-0 flex-1 flex-col">
-          {/* Chat header */}
+
+          {/* CHAT HEADER */}
+
           <div className="flex shrink-0 items-center gap-3 border-b border-white/10 px-4 py-4 sm:px-6">
+
             <button
               onClick={() => setSidebarOpen((previous) => !previous)}
               className="rounded-lg border border-white/10 p-2 text-slate-300 hover:bg-white/10 md:hidden"
               title="Toggle sidebar"
             >
-              {sidebarOpen ? <X size={17} /> : <MessageSquare size={17} />}
+              {sidebarOpen ? (
+                <X size={17} />
+              ) : (
+                <MessageSquare size={17} />
+              )}
             </button>
 
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
@@ -539,14 +753,18 @@ function AIChat() {
               <h2 className="truncate text-sm font-semibold">
                 {activeConversation?.title || "New Conversation"}
               </h2>
+
               <p className="text-xs text-slate-500">
                 {selectedRepository?.name || "Repository Assistant"}
               </p>
             </div>
+
           </div>
 
-          {/* Messages */}
+          {/* MESSAGES */}
+
           <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+
             {loadingHistory ? (
               <div className="flex items-center justify-center py-16 text-sm text-slate-400">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -554,6 +772,7 @@ function AIChat() {
               </div>
             ) : !activeConversationId ? (
               <div className="flex min-h-full flex-col items-center justify-center py-12 text-center">
+
                 <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-violet-400/20 bg-violet-500/10 text-violet-400">
                   <Bot size={38} />
                 </div>
@@ -577,11 +796,15 @@ function AIChat() {
                   ) : (
                     <Plus size={18} />
                   )}
+
                   Start New Chat
                 </button>
+
               </div>
+
             ) : messages.length === 0 ? (
               <div className="flex min-h-full flex-col items-center justify-center py-12 text-center">
+
                 <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-400">
                   <MessageSquare size={30} />
                 </div>
@@ -611,8 +834,13 @@ function AIChat() {
                     </button>
                   ))}
                 </div>
+
               </div>
+
             ) : (
+
+              /* CHAT MESSAGE LIST */
+
               messages.map((message) => {
                 const isUser = message.role === "USER";
 
@@ -623,6 +851,9 @@ function AIChat() {
                       isUser ? "flex-row-reverse" : "flex-row"
                     }`}
                   >
+
+                    {/* AVATAR */}
+
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                         isUser
@@ -637,20 +868,33 @@ function AIChat() {
                       )}
                     </div>
 
+                    {/* MESSAGE CONTENT */}
+
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[75%] ${
+                      className={`min-w-0 max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[75%] ${
                         isUser
                           ? "rounded-tr-sm bg-blue-600 text-white"
                           : "rounded-tl-sm border border-white/10 bg-slate-800 text-slate-200"
                       }`}
                     >
-                      <p className="whitespace-pre-wrap break-words text-sm leading-7">
-                        {message.message}
-                      </p>
+
+                      {isUser ? (
+                        <p className="whitespace-pre-wrap break-words text-sm leading-7">
+                          {message.message}
+                        </p>
+                      ) : (
+                        <CodeMessageContent
+                          message={message.message}
+                        />
+                      )}
+
+                      {/* MESSAGE TIME */}
 
                       <p
                         className={`mt-2 text-[10px] ${
-                          isUser ? "text-blue-100/60" : "text-slate-500"
+                          isUser
+                            ? "text-blue-100/60"
+                            : "text-slate-500"
                         }`}
                       >
                         {new Date(message.created_at).toLocaleTimeString(
@@ -661,14 +905,18 @@ function AIChat() {
                           }
                         )}
                       </p>
+
                     </div>
                   </div>
                 );
               })
             )}
 
+            {/* AI THINKING */}
+
             {sending && (
               <div className="flex items-center gap-3">
+
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
                   <Bot size={19} />
                 </div>
@@ -677,25 +925,31 @@ function AIChat() {
                   <Loader2 size={15} className="animate-spin" />
                   CodePulse AI is thinking...
                 </div>
+
               </div>
             )}
 
             <div ref={bottomRef} />
+
           </div>
 
-          {/* Error */}
+          {/* ERROR MESSAGE */}
+
           {error && (
             <div className="mx-4 mb-3 rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-300">
               {error}
             </div>
           )}
 
-          {/* Input */}
+          {/* CHAT INPUT */}
+
           <form
             onSubmit={handleSend}
             className="shrink-0 border-t border-white/10 bg-slate-950/50 p-4"
           >
+
             <div className="mx-auto flex max-w-5xl items-end gap-3 rounded-2xl border border-white/10 bg-slate-900 p-2 focus-within:border-violet-500/60">
+
               <textarea
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
@@ -737,12 +991,15 @@ function AIChat() {
                   <Send size={18} />
                 )}
               </button>
+
             </div>
 
             <p className="mt-2 text-center text-[11px] text-slate-500">
               Enter to send · Shift + Enter for a new line · Maximum 2000 characters
             </p>
+
           </form>
+
         </main>
       </div>
     </div>
