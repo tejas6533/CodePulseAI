@@ -15,6 +15,7 @@ import {
   Trash2,
   User,
   X,
+  FileCode2,
 } from "lucide-react";
 
 import {
@@ -36,7 +37,6 @@ import { getApiErrorMessage } from "../api/errors";
 
 // ============================================================
 // CODE MESSAGE COMPONENT
-// Displays normal text and formatted code blocks.
 // ============================================================
 
 interface MessagePart {
@@ -53,9 +53,9 @@ function CodeMessageContent({ message }: { message: string }) {
     /```([a-zA-Z0-9_+#.-]*)[ \t]*\n?([\s\S]*?)```/g;
 
   const parts: MessagePart[] = [];
-
   let lastIndex = 0;
   let match: RegExpExecArray | null;
+
   while ((match = codeBlockPattern.exec(message)) !== null) {
     if (match.index > lastIndex) {
       parts.push({
@@ -86,7 +86,6 @@ function CodeMessageContent({ message }: { message: string }) {
   async function handleCopy(code: string, key: number) {
     try {
       await navigator.clipboard.writeText(code);
-
       setCopiedBlock(key);
 
       window.setTimeout(() => {
@@ -100,7 +99,7 @@ function CodeMessageContent({ message }: { message: string }) {
   }
 
   return (
-    <div className="space-y-3 text-sm leading-7">
+    <div className="space-y-4 text-sm leading-7">
       {parts.map((part) => {
         if (part.type === "text") {
           if (!part.content) return null;
@@ -115,30 +114,38 @@ function CodeMessageContent({ message }: { message: string }) {
           );
         }
 
+        const lines = part.content.split("\n");
+
         return (
           <div
             key={part.key}
             className="overflow-hidden rounded-xl border border-white/10 bg-[#080d19]"
           >
             <div className="flex items-center justify-between border-b border-white/10 bg-slate-950/80 px-3 py-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-violet-300">
-                {part.language}
-              </span>
+              <div className="flex min-w-0 items-center gap-2">
+                <FileCode2
+                  size={15}
+                  className="shrink-0 text-violet-400"
+                />
+
+                <span className="truncate text-xs font-semibold uppercase tracking-wide text-violet-300">
+                  {part.language || "text"}
+                </span>
+
+                <span className="text-[10px] text-slate-500">
+                  {lines.length} lines
+                </span>
+              </div>
 
               <button
                 type="button"
-                onClick={() =>
-                  void handleCopy(part.content, part.key)
-                }
-                className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-slate-300 transition hover:bg-white/10 hover:text-white"
-                title="Copy code"
+                onClick={() => void handleCopy(part.content, part.key)}
+                className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-slate-300 transition hover:bg-white/10 hover:text-white"
+                title="Copy complete code"
               >
                 {copiedBlock === part.key ? (
                   <>
-                    <Check
-                      size={14}
-                      className="text-emerald-400"
-                    />
+                    <Check size={14} className="text-emerald-400" />
                     Copied
                   </>
                 ) : (
@@ -150,9 +157,28 @@ function CodeMessageContent({ message }: { message: string }) {
               </button>
             </div>
 
-            <pre className="max-h-[600px] overflow-auto p-4 text-xs leading-6 text-slate-200 sm:text-sm">
-              <code>{part.content}</code>
-            </pre>
+            <div className="max-h-[650px] overflow-auto">
+              <table className="w-full border-collapse text-left">
+                <tbody>
+                  {lines.map((line, index) => (
+                    <tr
+                      key={index}
+                      className="transition hover:bg-white/[0.03]"
+                    >
+                      <td className="w-12 select-none border-r border-white/5 px-3 py-0.5 text-right align-top text-[11px] leading-6 text-slate-600">
+                        {index + 1}
+                      </td>
+
+                      <td className="px-4 py-0.5 align-top">
+                        <pre className="whitespace-pre text-xs leading-6 text-slate-200 sm:text-sm">
+                          <code>{line || " "}</code>
+                        </pre>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         );
       })}
@@ -188,7 +214,6 @@ function AIChat() {
   // ============================================================
 
   const [repositories, setRepositories] = useState<Repository[]>([]);
-
   const [selectedRepository, setSelectedRepository] =
     useState<Repository | null>(null);
 
@@ -196,7 +221,6 @@ function AIChat() {
     useState<ChatConversation[]>([]);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-
   const [question, setQuestion] = useState("");
 
   const [loadingRepositories, setLoadingRepositories] = useState(true);
@@ -211,24 +235,29 @@ function AIChat() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   // ============================================================
-  // LOAD REPOSITORIES AND CONVERSATIONS
+  // LOAD REPOSITORIES
   // ============================================================
 
   useEffect(() => {
     let active = true;
 
     async function loadInitialData() {
-      try {
-        if (!validRepositoryId) {
-          setError("Invalid repository ID.");
-          return;
-        }
+      setLoadingRepositories(true);
+      setError("");
 
+      try {
         const repositoryData = await getRepositories();
 
         if (!active) return;
 
         setRepositories(repositoryData);
+
+        if (!validRepositoryId) {
+          setSelectedRepository(null);
+          setConversations([]);
+          setMessages([]);
+          return;
+        }
 
         const repository = repositoryData.find(
           (item) => item.id === repositoryId
@@ -236,12 +265,12 @@ function AIChat() {
 
         if (!repository) {
           setSelectedRepository(null);
+          setConversations([]);
           setError("Repository not found.");
           return;
         }
 
         setSelectedRepository(repository);
-
         setLoadingConversations(true);
 
         const conversationData = await getConversations(repository.id);
@@ -254,7 +283,7 @@ function AIChat() {
           setError(
             getApiErrorMessage(
               err,
-              "Unable to load chat data. Please try again."
+              "Unable to load repositories. Please try again."
             )
           );
         }
@@ -281,9 +310,9 @@ function AIChat() {
     let active = true;
 
     async function loadHistory() {
-      if (!activeConversationId) {
+      if (!validRepositoryId || !activeConversationId) {
         setMessages([]);
-        setError("");
+        setLoadingHistory(false);
         return;
       }
 
@@ -326,10 +355,15 @@ function AIChat() {
     return () => {
       active = false;
     };
-  }, [activeConversationId, repositoryId, setSearchParams]);
+  }, [
+    activeConversationId,
+    repositoryId,
+    validRepositoryId,
+    setSearchParams,
+  ]);
 
   // ============================================================
-  // AUTO SCROLL TO LATEST MESSAGE
+  // AUTO SCROLL
   // ============================================================
 
   useEffect(() => {
@@ -339,14 +373,13 @@ function AIChat() {
   }, [messages, sending]);
 
   // ============================================================
-  // REFRESH CONVERSATION LIST
+  // REFRESH CONVERSATIONS
   // ============================================================
 
   async function refreshConversations() {
     if (!selectedRepository) return;
 
     const response = await getConversations(selectedRepository.id);
-
     setConversations(response.results);
   }
 
@@ -371,6 +404,8 @@ function AIChat() {
       setSearchParams({
         conversation: String(response.id),
       });
+
+      setSidebarOpen(false);
     } catch (err) {
       setError(
         getApiErrorMessage(
@@ -384,7 +419,7 @@ function AIChat() {
   }
 
   // ============================================================
-  // OPEN EXISTING CONVERSATION
+  // SELECT CONVERSATION
   // ============================================================
 
   function handleSelectConversation(conversationId: number) {
@@ -441,17 +476,22 @@ function AIChat() {
   function handleRepositoryChange(value: string) {
     const nextRepositoryId = Number(value);
 
-    if (!nextRepositoryId) return;
+    if (!Number.isInteger(nextRepositoryId) || nextRepositoryId <= 0) {
+      return;
+    }
+
+    setMessages([]);
+    setConversations([]);
+    setQuestion("");
+    setError("");
 
     navigate(`/chat/${nextRepositoryId}`);
 
     setSidebarOpen(true);
-    setMessages([]);
-    setConversations([]);
   }
 
   // ============================================================
-  // SEND CHAT MESSAGE
+  // SEND MESSAGE
   // ============================================================
 
   async function handleSend(
@@ -526,10 +566,6 @@ function AIChat() {
     }
   }
 
-  // ============================================================
-  // ACTIVE CONVERSATION
-  // ============================================================
-
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId
   );
@@ -560,9 +596,9 @@ function AIChat() {
         <div className="flex items-center gap-3">
 
           <button
-            onClick={() => navigate("/repositories")}
+            onClick={() => navigate("/dashboard")}
             className="rounded-xl border border-white/10 p-2 text-slate-300 transition hover:bg-white/10"
-            title="Back to repositories"
+            title="Back to dashboard"
           >
             <ArrowLeft size={19} />
           </button>
@@ -601,8 +637,6 @@ function AIChat() {
           } w-full shrink-0 flex-col border-r border-white/10 bg-slate-950/60 md:flex md:w-[290px]`}
         >
 
-          {/* NEW CHAT */}
-
           <div className="border-b border-white/10 p-4">
             <button
               onClick={() => void handleNewChat()}
@@ -635,7 +669,9 @@ function AIChat() {
               className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-3 text-sm text-white outline-none focus:border-violet-500"
             >
               <option value="" disabled>
-                Choose repository
+                {repositories.length === 0
+                  ? "No repositories available"
+                  : "Choose repository"}
               </option>
 
               {repositories.map((repository) => (
@@ -647,6 +683,12 @@ function AIChat() {
                 </option>
               ))}
             </select>
+
+            {repositories.length === 0 && (
+              <p className="mt-2 text-xs text-amber-400">
+                Upload or add a repository before starting a chat.
+              </p>
+            )}
           </div>
 
           {/* CONVERSATION TITLE */}
@@ -755,7 +797,7 @@ function AIChat() {
               </h2>
 
               <p className="text-xs text-slate-500">
-                {selectedRepository?.name || "Repository Assistant"}
+                {selectedRepository?.name || "Select a repository to begin"}
               </p>
             </div>
 
@@ -770,6 +812,31 @@ function AIChat() {
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 Loading conversation...
               </div>
+            ) : !selectedRepository ? (
+              <div className="flex min-h-full flex-col items-center justify-center py-12 text-center">
+
+                <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-violet-400/20 bg-violet-500/10 text-violet-400">
+                  <Bot size={38} />
+                </div>
+
+                <h2 className="text-2xl font-bold">
+                  Welcome to AI Code Chat
+                </h2>
+
+                <p className="mt-3 max-w-md text-sm leading-6 text-slate-400">
+                  Select a repository from the sidebar to start
+                  asking questions about your source code.
+                </p>
+
+                <button
+                  onClick={() => navigate("/repositories")}
+                  className="mt-7 rounded-xl border border-white/10 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10"
+                >
+                  Explore repositories
+                </button>
+
+              </div>
+
             ) : !activeConversationId ? (
               <div className="flex min-h-full flex-col items-center justify-center py-12 text-center">
 
@@ -838,9 +905,6 @@ function AIChat() {
               </div>
 
             ) : (
-
-              /* CHAT MESSAGE LIST */
-
               messages.map((message) => {
                 const isUser = message.role === "USER";
 
@@ -851,8 +915,6 @@ function AIChat() {
                       isUser ? "flex-row-reverse" : "flex-row"
                     }`}
                   >
-
-                    {/* AVATAR */}
 
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
@@ -868,27 +930,20 @@ function AIChat() {
                       )}
                     </div>
 
-                    {/* MESSAGE CONTENT */}
-
                     <div
-                      className={`min-w-0 max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[75%] ${
+                      className={`min-w-0 max-w-[90%] rounded-2xl px-4 py-3 sm:max-w-[80%] ${
                         isUser
                           ? "rounded-tr-sm bg-blue-600 text-white"
                           : "rounded-tl-sm border border-white/10 bg-slate-800 text-slate-200"
                       }`}
                     >
-
                       {isUser ? (
                         <p className="whitespace-pre-wrap break-words text-sm leading-7">
                           {message.message}
                         </p>
                       ) : (
-                        <CodeMessageContent
-                          message={message.message}
-                        />
+                        <CodeMessageContent message={message.message} />
                       )}
-
-                      {/* MESSAGE TIME */}
 
                       <p
                         className={`mt-2 text-[10px] ${
@@ -905,7 +960,6 @@ function AIChat() {
                           }
                         )}
                       </p>
-
                     </div>
                   </div>
                 );
@@ -916,7 +970,6 @@ function AIChat() {
 
             {sending && (
               <div className="flex items-center gap-3">
-
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
                   <Bot size={19} />
                 </div>
@@ -925,7 +978,6 @@ function AIChat() {
                   <Loader2 size={15} className="animate-spin" />
                   CodePulse AI is thinking...
                 </div>
-
               </div>
             )}
 

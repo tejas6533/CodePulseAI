@@ -49,7 +49,7 @@ const features: Feature[] = [
     icon: GitBranch,
     color: "text-violet-400",
     background: "bg-violet-500/10",
-    to: "/repositories/3/architecture",
+    to: "/repositories",
     action: "Explore project architecture",
   },
   {
@@ -85,12 +85,12 @@ const features: Feature[] = [
   {
     title: "Security Scanner",
     description:
-      "Find potential security risks in your source code.",
+      "Explore repositories to prepare for security analysis.",
     icon: ShieldCheck,
     color: "text-emerald-400",
     background: "bg-emerald-500/10",
     to: "/repositories",
-    action: "Scan repository",
+    action: "Explore repositories",
   },
   {
     title: "AI Code Chat",
@@ -99,7 +99,7 @@ const features: Feature[] = [
     icon: BrainCircuit,
     color: "text-orange-400",
     background: "bg-orange-500/10",
-    to: "/repositories",
+    to: "/ai-chat",
     action: "Start AI conversation",
   },
 ];
@@ -157,11 +157,7 @@ function Dashboard() {
             Code Quality
           </NavLink>
 
-          {/* Project Architecture */}
-          <NavLink
-            to="/repositories/3/architecture"
-            className={navClass}
-          >
+          <NavLink to="/repositories" className={navClass}>
             <GitBranch size={19} />
             Project Architecture
           </NavLink>
@@ -179,14 +175,10 @@ function Dashboard() {
             Review History
           </NavLink>
 
-          <NavLink to="/repositories" className={navClass}>
+          {/* Direct AI Chat Navigation */}
+          <NavLink to="/ai-chat" className={navClass}>
             <MessageSquareCode size={19} />
             AI Code Chat
-          </NavLink>
-
-          <NavLink to="/repositories" className={navClass}>
-            <ShieldCheck size={19} />
-            Security Analysis
           </NavLink>
 
         </nav>
@@ -208,7 +200,6 @@ function Dashboard() {
         </div>
 
       </aside>
-
 
       {/* Main Content */}
       <main className="lg:ml-64">
@@ -241,7 +232,6 @@ function Dashboard() {
           </div>
 
         </header>
-
 
         <div className="space-y-8 p-6 md:p-10">
 
@@ -290,7 +280,6 @@ function Dashboard() {
 
           </section>
 
-
           {/* Features */}
           <section>
 
@@ -309,7 +298,6 @@ function Dashboard() {
               <Activity className="text-blue-400" />
 
             </div>
-
 
             <div className="grid gap-4 sm:grid-cols-2">
 
@@ -354,7 +342,6 @@ function Dashboard() {
 
           </section>
 
-
           {/* Local AI Engine */}
           <section className="rounded-xl border border-white/10 bg-[#101522] p-6">
 
@@ -381,7 +368,6 @@ function Dashboard() {
             </div>
 
           </section>
-
 
           {/* Footer */}
           <footer className="border-t border-white/10 pt-5 text-center text-xs text-gray-600">

@@ -52,12 +52,18 @@ function App() {
             element={<ProjectAnalysis />}
           />
 
-          {/* Project Architecture Visualizer */}
           <Route
             path="/repositories/:id/architecture"
             element={<ArchitectureVisualizer />}
           />
 
+          {/* AI Chat - Direct Access */}
+          <Route
+            path="/ai-chat"
+            element={<AIChat />}
+          />
+
+          {/* Existing Conversation Route */}
           <Route
             path="/chat/:id"
             element={<AIChat />}

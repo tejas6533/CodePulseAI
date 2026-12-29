@@ -14,27 +14,42 @@ from .serializers import ChatQuestionSerializer
 from .services import answer_repository_question
 
 
+# ============================================================
+# AI RESPONSE VALIDATION
+# ============================================================
+
 def validate_ai_answer(answer):
     """
-    Ensure the AI response is always a valid, non-empty string.
+    Validate the AI response.
+
+    Empty or invalid responses are rejected so they
+    cannot be saved as successful AI messages.
     """
 
     if answer is None:
-        return "I couldn't generate an answer. Please try again."
+        raise ValueError("AI returned an empty response.")
 
     if not isinstance(answer, str):
         answer = str(answer)
 
-    if not answer.strip():
-        return "I couldn't generate an answer. Please try again."
+    answer = answer.strip()
+
+    if not answer:
+        raise ValueError("AI returned an empty response.")
 
     return answer
 
 
+# ============================================================
+# CONVERSATION LIST AND CREATION
+# ============================================================
+
 class RepositoryConversationListView(APIView):
+
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, pk):
+
         repository = get_object_or_404(
             Repository,
             id=pk,
@@ -49,6 +64,7 @@ class RepositoryConversationListView(APIView):
         results = []
 
         for conversation in conversations:
+
             results.append({
                 "id": conversation.id,
                 "title": conversation.title,
@@ -63,10 +79,10 @@ class RepositoryConversationListView(APIView):
             "repository_name": repository.name,
             "total": len(results),
             "results": results
-        })
-
+        }, status=status.HTTP_200_OK)
 
     def post(self, request, pk):
+
         repository = get_object_or_404(
             Repository,
             id=pk,
@@ -88,13 +104,20 @@ class RepositoryConversationListView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+# ============================================================
+# CONVERSATION CHAT
+# ============================================================
+
 class ConversationChatView(APIView):
+
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, conversation_id):
+
         serializer = ChatQuestionSerializer(data=request.data)
 
         if not serializer.is_valid():
+
             return Response(
                 serializer.errors,
                 status=status.HTTP_400_BAD_REQUEST
@@ -103,6 +126,7 @@ class ConversationChatView(APIView):
         question = serializer.validated_data["question"].strip()
 
         if not question:
+
             return Response(
                 {"error": "Question cannot be empty."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -117,7 +141,8 @@ class ConversationChatView(APIView):
         repository = conversation.repository
 
         try:
-            # Get the previous conversation messages.
+
+            # Get previous conversation messages.
             previous_messages = list(
                 ChatMessage.objects.filter(
                     conversation=conversation,
@@ -127,14 +152,14 @@ class ConversationChatView(APIView):
 
             previous_messages.reverse()
 
-            # Generate the AI response.
+            # Generate AI response.
             ai_answer = answer_repository_question(
                 repository,
                 question,
                 conversation_history=previous_messages
             )
 
-            # Validate the AI response before database insertion.
+            # Validate AI response before database insertion.
             ai_answer = validate_ai_answer(ai_answer)
 
             # Save user question.
@@ -157,6 +182,7 @@ class ConversationChatView(APIView):
 
             # Update conversation title.
             if conversation.title == "New Chat":
+
                 conversation.title = question[:60]
 
                 if len(question) > 60:
@@ -173,6 +199,7 @@ class ConversationChatView(APIView):
             }, status=status.HTTP_200_OK)
 
         except ValueError as error:
+
             print(f"Chat validation error: {error}")
 
             return Response(
@@ -181,6 +208,7 @@ class ConversationChatView(APIView):
             )
 
         except RuntimeError as error:
+
             print(f"Chat runtime error: {error}")
             traceback.print_exc()
 
@@ -190,6 +218,7 @@ class ConversationChatView(APIView):
             )
 
         except Exception as error:
+
             print("\n========== CODEPULSE CHAT ERROR ==========")
             print(f"Error: {error}")
             traceback.print_exc()
@@ -204,10 +233,16 @@ class ConversationChatView(APIView):
             )
 
 
+# ============================================================
+# CONVERSATION HISTORY
+# ============================================================
+
 class ConversationHistoryView(APIView):
+
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, conversation_id):
+
         conversation = get_object_or_404(
             ChatConversation,
             id=conversation_id,
@@ -221,6 +256,7 @@ class ConversationHistoryView(APIView):
         history = []
 
         for message in messages:
+
             history.append({
                 "id": message.id,
                 "role": message.role,
@@ -235,13 +271,19 @@ class ConversationHistoryView(APIView):
             "repository_name": conversation.repository.name,
             "total_messages": len(history),
             "history": history
-        })
+        }, status=status.HTTP_200_OK)
 
+
+# ============================================================
+# CONVERSATION DELETE
+# ============================================================
 
 class ConversationDetailView(APIView):
+
     permission_classes = [permissions.IsAuthenticated]
 
     def delete(self, request, conversation_id):
+
         conversation = get_object_or_404(
             ChatConversation,
             id=conversation_id,
@@ -256,16 +298,19 @@ class ConversationDetailView(APIView):
 
 
 # ============================================================
-# LEGACY CHAT ENDPOINTS
+# LEGACY REPOSITORY CHAT
 # ============================================================
 
 class RepositoryChatView(APIView):
+
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, pk):
+
         serializer = ChatQuestionSerializer(data=request.data)
 
         if not serializer.is_valid():
+
             return Response(
                 serializer.errors,
                 status=status.HTTP_400_BAD_REQUEST
@@ -274,6 +319,7 @@ class RepositoryChatView(APIView):
         question = serializer.validated_data["question"].strip()
 
         if not question:
+
             return Response(
                 {"error": "Question cannot be empty."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -286,6 +332,7 @@ class RepositoryChatView(APIView):
         )
 
         try:
+
             ai_answer = answer_repository_question(
                 repository,
                 question
@@ -293,6 +340,7 @@ class RepositoryChatView(APIView):
 
             ai_answer = validate_ai_answer(ai_answer)
 
+            # Save user question.
             ChatMessage.objects.create(
                 user=request.user,
                 repository=repository,
@@ -300,6 +348,7 @@ class RepositoryChatView(APIView):
                 message=question
             )
 
+            # Save AI response.
             ChatMessage.objects.create(
                 user=request.user,
                 repository=repository,
@@ -315,12 +364,14 @@ class RepositoryChatView(APIView):
             }, status=status.HTTP_200_OK)
 
         except ValueError as error:
+
             return Response(
                 {"error": str(error)},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
         except RuntimeError as error:
+
             print(f"Legacy chat runtime error: {error}")
             traceback.print_exc()
 
@@ -330,6 +381,7 @@ class RepositoryChatView(APIView):
             )
 
         except Exception as error:
+
             print("\n========== LEGACY CHAT ERROR ==========")
             print(f"Error: {error}")
             traceback.print_exc()
@@ -344,10 +396,16 @@ class RepositoryChatView(APIView):
             )
 
 
+# ============================================================
+# LEGACY CHAT HISTORY
+# ============================================================
+
 class ChatHistoryView(APIView):
+
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, pk):
+
         repository = get_object_or_404(
             Repository,
             id=pk,
@@ -363,6 +421,7 @@ class ChatHistoryView(APIView):
         history = []
 
         for message in messages:
+
             history.append({
                 "id": message.id,
                 "role": message.role,
@@ -375,4 +434,4 @@ class ChatHistoryView(APIView):
             "repository_name": repository.name,
             "total_messages": len(history),
             "history": history
-        })
+        }, status=status.HTTP_200_OK)

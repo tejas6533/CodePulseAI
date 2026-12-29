@@ -6,12 +6,35 @@ import requests
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "qwen2.5:1.5b"
 
+# ============================================================
+# OLLAMA CONFIGURATION
+# ============================================================
+
+DEFAULT_NUM_PREDICT = 4096
+NUM_CONTEXT = 8192
+REQUEST_TIMEOUT = 360
+
 
 # ============================================================
 # COMMON OLLAMA REQUEST
 # ============================================================
 
-def generate_ai_response(prompt, num_predict=1200):
+def generate_ai_response(
+    prompt,
+    num_predict=DEFAULT_NUM_PREDICT
+):
+    """
+    Generate an AI response using Ollama.
+
+    Uses a larger output-token limit for long explanations
+    and code reviews.
+
+    Raises an error if Ollama reports that generation stopped
+    because the output-token limit was reached.
+    """
+
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("AI prompt cannot be empty.")
 
     try:
         response = requests.post(
@@ -23,20 +46,49 @@ def generate_ai_response(prompt, num_predict=1200):
                 "options": {
                     "temperature": 0.1,
                     "num_predict": num_predict,
-                    "num_ctx": 8192,
+                    "num_ctx": NUM_CONTEXT,
                     "repeat_penalty": 1.15,
                 },
             },
-            timeout=240,
+            timeout=REQUEST_TIMEOUT,
         )
 
         response.raise_for_status()
 
-        result = response.json()
-        answer = result.get("response", "").strip()
+        try:
+            result = response.json()
+
+        except ValueError:
+            raise RuntimeError(
+                "Ollama returned an invalid JSON response."
+            )
+
+        answer = result.get("response", "")
+
+        if not isinstance(answer, str):
+            raise RuntimeError(
+                "Ollama returned an invalid response format."
+            )
+
+        answer = answer.strip()
 
         if not answer:
-            raise RuntimeError("Ollama returned an empty response.")
+            raise RuntimeError(
+                "Ollama returned an empty response."
+            )
+
+        # ----------------------------------------------------
+        # Detect output-token truncation.
+        # ----------------------------------------------------
+
+        done_reason = result.get("done_reason")
+
+        if done_reason == "length":
+            raise RuntimeError(
+                "AI response was incomplete because the output "
+                "token limit was reached. Please ask a more "
+                "specific question or request a smaller section."
+            )
 
         return answer
 
@@ -57,6 +109,98 @@ def generate_ai_response(prompt, num_predict=1200):
 
 
 # ============================================================
+# PYTHON AST HELPERS
+# ============================================================
+
+def is_zero_literal(node):
+    """
+    Check whether an AST node represents literal numeric zero.
+    """
+
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, (int, float))
+        and not isinstance(node.value, bool)
+        and node.value == 0
+    )
+
+
+def get_function_parameters(function_node):
+    """
+    Return function parameter names and positional indexes.
+
+    Keyword-only parameters are stored separately because
+    they cannot be passed through ordinary positional arguments.
+    """
+
+    positional_parameters = (
+        function_node.args.posonlyargs
+        + function_node.args.args
+    )
+
+    positional_names = [
+        argument.arg
+        for argument in positional_parameters
+    ]
+
+    keyword_only_names = [
+        argument.arg
+        for argument in function_node.args.kwonlyargs
+    ]
+
+    return {
+        "positional": positional_names,
+        "keyword_only": keyword_only_names,
+    }
+
+
+def walk_function_scope(function_node):
+    """
+    Walk the current function without entering nested scopes.
+
+    Nested functions, classes and lambdas are analyzed separately
+    and must not be incorrectly attributed to their parent.
+    """
+
+    for statement in function_node.body:
+
+        if isinstance(
+            statement,
+            (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.ClassDef,
+            )
+        ):
+            continue
+
+        stack = [statement]
+
+        while stack:
+
+            current_node = stack.pop()
+
+            if isinstance(
+                current_node,
+                (
+                    ast.FunctionDef,
+                    ast.AsyncFunctionDef,
+                    ast.ClassDef,
+                    ast.Lambda,
+                )
+            ):
+                continue
+
+            yield current_node
+
+            children = list(
+                ast.iter_child_nodes(current_node)
+            )
+
+            stack.extend(reversed(children))
+
+
+# ============================================================
 # PYTHON STATIC ANALYSIS
 # ============================================================
 
@@ -65,7 +209,9 @@ def analyze_python_code(code):
     Detect selected, provable Python issues using AST.
 
     This is a lightweight static analyzer.
-    It does not prove that code is completely bug-free.
+
+    It does not prove that code is completely bug-free,
+    secure or free from logical errors.
     """
 
     findings = []
@@ -94,14 +240,12 @@ def analyze_python_code(code):
 
         if isinstance(node, ast.BinOp):
 
-            if isinstance(node.op, (ast.Div, ast.FloorDiv)):
+            if isinstance(
+                node.op,
+                (ast.Div, ast.FloorDiv)
+            ):
 
-                if (
-                    isinstance(node.right, ast.Constant)
-                    and isinstance(node.right.value, (int, float))
-                    and not isinstance(node.right.value, bool)
-                    and node.right.value == 0
-                ):
+                if is_zero_literal(node.right):
 
                     findings.append({
                         "category": "Bug",
@@ -120,45 +264,59 @@ def analyze_python_code(code):
 
     for node in ast.walk(tree):
 
-        if isinstance(
+        if not isinstance(
             node,
             (ast.FunctionDef, ast.AsyncFunctionDef)
         ):
+            continue
 
-            parameter_names = [
-                argument.arg
-                for argument in (
-                    node.args.posonlyargs + node.args.args
+        parameters = get_function_parameters(node)
+
+        positional_names = parameters["positional"]
+
+        keyword_only_names = parameters["keyword_only"]
+
+        parameter_names = (
+            positional_names + keyword_only_names
+        )
+
+        for child in walk_function_scope(node):
+
+            if not isinstance(child, ast.BinOp):
+                continue
+
+            if not isinstance(
+                child.op,
+                (ast.Div, ast.FloorDiv)
+            ):
+                continue
+
+            if not isinstance(child.right, ast.Name):
+                continue
+
+            parameter_name = child.right.id
+
+            if parameter_name not in parameter_names:
+                continue
+
+            if parameter_name in positional_names:
+
+                parameter_index = positional_names.index(
+                    parameter_name
                 )
-            ]
 
-            for child in ast.walk(node):
+            else:
 
-                if isinstance(child, ast.BinOp):
+                parameter_index = None
 
-                    if isinstance(
-                        child.op,
-                        (ast.Div, ast.FloorDiv)
-                    ):
-
-                        if isinstance(child.right, ast.Name):
-
-                            parameter_name = child.right.id
-
-                            if parameter_name in parameter_names:
-
-                                parameter_index = parameter_names.index(
-                                    parameter_name
-                                )
-
-                                divisor_parameters.setdefault(
-                                    node.name,
-                                    []
-                                ).append({
-                                    "parameter_index": parameter_index,
-                                    "parameter": parameter_name,
-                                    "division_line": child.lineno,
-                                })
+            divisor_parameters.setdefault(
+                node.name,
+                []
+            ).append({
+                "parameter": parameter_name,
+                "parameter_index": parameter_index,
+                "division_line": child.lineno,
+            })
 
     # --------------------------------------------------------
     # 3. Check calls passing literal zero to divisor parameters
@@ -166,60 +324,69 @@ def analyze_python_code(code):
 
     for node in ast.walk(tree):
 
-        if isinstance(node, ast.Call) and isinstance(
-            node.func,
-            ast.Name
-        ):
+        if not isinstance(node, ast.Call):
+            continue
 
-            function_name = node.func.id
+        if not isinstance(node.func, ast.Name):
+            continue
 
-            if function_name not in divisor_parameters:
+        function_name = node.func.id
+
+        if function_name not in divisor_parameters:
+            continue
+
+        for divisor in divisor_parameters[function_name]:
+
+            parameter_name = divisor["parameter"]
+
+            parameter_index = divisor["parameter_index"]
+
+            argument = None
+
+            # Check positional argument.
+            if parameter_index is not None:
+
+                if parameter_index < len(node.args):
+
+                    candidate = node.args[parameter_index]
+
+                    # Starred arguments cannot be mapped reliably.
+                    if not isinstance(candidate, ast.Starred):
+                        argument = candidate
+
+            # Check keyword argument.
+            if argument is None:
+
+                for keyword in node.keywords:
+
+                    if keyword.arg == parameter_name:
+
+                        argument = keyword.value
+                        break
+
+            if argument is None:
                 continue
 
-            for divisor in divisor_parameters[function_name]:
+            if is_zero_literal(argument):
 
-                index = divisor["parameter_index"]
-                argument = None
-
-                # Check positional argument.
-                if index < len(node.args):
-                    argument = node.args[index]
-
-                # Check keyword argument if no positional
-                # argument was found.
-                if argument is None:
-
-                    for keyword in node.keywords:
-
-                        if keyword.arg == divisor["parameter"]:
-                            argument = keyword.value
-                            break
-
-                if (
-                    isinstance(argument, ast.Constant)
-                    and isinstance(argument.value, (int, float))
-                    and not isinstance(argument.value, bool)
-                    and argument.value == 0
-                ):
-
-                    findings.append({
-                        "category": "Bug",
-                        "severity": "Critical",
-                        "line": node.lineno,
-                        "description": (
-                            f"Function '{function_name}' receives "
-                            f"zero for parameter "
-                            f"'{divisor['parameter']}', which is used "
-                            f"as a divisor on line "
-                            f"{divisor['division_line']}."
-                        ),
-                    })
+                findings.append({
+                    "category": "Bug",
+                    "severity": "Critical",
+                    "line": node.lineno,
+                    "description": (
+                        f"Function '{function_name}' receives "
+                        f"zero for parameter '{parameter_name}', "
+                        f"which is used as a divisor on line "
+                        f"{divisor['division_line']}."
+                    ),
+                })
 
     # --------------------------------------------------------
     # 4. Remove duplicate findings
     # --------------------------------------------------------
 
     unique_findings = []
+
     seen = set()
 
     for finding in findings:
@@ -248,8 +415,10 @@ def generate_code_explanation(
     question=None
 ):
 
-    if not code or not code.strip():
-        raise ValueError("Please provide code to analyze.")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError(
+            "Please provide code to analyze."
+        )
 
     question_instruction = question or (
         "Answer the main question included in the supplied project context."
@@ -293,6 +462,13 @@ ANSWER FORMAT:
 Use simple English.
 Be accurate, specific and concise.
 
+For requests asking for complete source code:
+- Include the complete supplied source.
+- Do not replace code with summaries or placeholders.
+- Do not use comments such as "rest of code here".
+- Do not intentionally omit functions or classes.
+- If the complete source is not available, clearly say so.
+
 ==================================================
 CURRENT USER QUESTION
 ==================================================
@@ -305,7 +481,7 @@ Do not provide a generic project overview unless requested.
 
     explanation = generate_ai_response(
         prompt,
-        num_predict=1200
+        num_predict=4096
     )
 
     return {
@@ -326,7 +502,9 @@ def build_structured_findings(static_findings):
     for finding in static_findings:
 
         description = finding["description"]
+
         category = finding["category"]
+
         severity = finding["severity"]
 
         if "zero" in description.lower():
@@ -410,30 +588,37 @@ def build_static_review_result(
     findings
 ):
     """
-    Build a deterministic report using only verified AST findings.
+    Build a deterministic report using verified AST findings.
 
     No AI-generated findings or invented line numbers are added.
     """
 
-    structured_findings = build_structured_findings(findings)
+    structured_findings = build_structured_findings(
+        findings
+    )
 
     issue_counts = calculate_issue_counts(
         structured_findings
     )
 
     if issue_counts["critical"] > 0:
+
         rating = "Poor"
 
     elif issue_counts["high"] > 0:
+
         rating = "Needs Improvement"
 
     elif issue_counts["medium"] > 0:
+
         rating = "Good"
 
     elif issue_counts["low"] > 0:
+
         rating = "Good"
 
     else:
+
         rating = "Excellent"
 
     review = "# Code Review Summary\n\n"
@@ -454,6 +639,7 @@ def build_static_review_result(
         )
 
     review += "# Overall Rating\n\n"
+
     review += f"**{rating}**\n\n"
 
     if findings:
@@ -509,15 +695,20 @@ def build_static_review_result(
         )
 
         review += "# Issues Found\n\n"
-        review += "No significant issues identified by the available checks.\n\n"
+
+        review += (
+            "No significant issues identified by the available checks.\n\n"
+        )
 
         review += "# Positive Observations\n\n"
+
         review += (
             "No specific positive coding practices are claimed "
             "by the static analyzer.\n\n"
         )
 
         review += "# Recommended Improvements\n\n"
+
         review += (
             "No mandatory improvements were identified by the "
             "available checks. Additional testing and broader "
@@ -548,9 +739,7 @@ def build_static_review_result(
         "model": MODEL_NAME,
         "filename": filename,
         "review": review,
-
         "rating": rating,
-
         "summary": (
             f"Programmatic analysis identified "
             f"{len(findings)} verified issue(s)."
@@ -560,15 +749,10 @@ def build_static_review_result(
                 "Python AST checks."
             )
         ),
-
         "findings": structured_findings,
-
         "issue_counts": issue_counts,
-
         "verdict": verdict,
-
         "analysis_type": "static",
-
         "structured_analysis": True,
     }
 
@@ -665,22 +849,18 @@ Do not invent anything.
 
     review = generate_ai_response(
         prompt,
-        num_predict=1400
+        num_predict=4096
     )
 
     return {
         "model": MODEL_NAME,
         "filename": filename,
         "review": review,
-
         "rating": "Not classified",
-
         "summary": (
             "AI review completed. See the full report."
         ),
-
         "findings": [],
-
         "issue_counts": {
             "total": 0,
             "critical": 0,
@@ -688,11 +868,8 @@ Do not invent anything.
             "medium": 0,
             "low": 0,
         },
-
         "verdict": "",
-
         "analysis_type": "ai",
-
         "structured_analysis": False,
     }
 
@@ -703,8 +880,17 @@ Do not invent anything.
 
 def generate_code_review(code, filename="unknown"):
 
-    if not code or not code.strip():
-        raise ValueError("Please provide code to review.")
+    if not isinstance(code, str) or not code.strip():
+
+        raise ValueError(
+            "Please provide code to review."
+        )
+
+    if not isinstance(filename, str):
+
+        raise ValueError(
+            "Filename must be a string."
+        )
 
     # --------------------------------------------------------
     # Python files: use deterministic static analysis.
@@ -714,9 +900,6 @@ def generate_code_review(code, filename="unknown"):
 
         static_findings = analyze_python_code(code)
 
-        # Return a deterministic result even when no issues
-        # are detected. Do not ask the small AI model to
-        # invent findings or unnecessary recommendations.
         return build_static_review_result(
             filename,
             static_findings
