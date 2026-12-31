@@ -60,3 +60,5 @@ frontend/frontend/dist/
 # OS
 .DS_Store
 Thumbs.db
+# Local repository backup
+CodePulseAI_Latest.zip
