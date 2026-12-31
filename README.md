@@ -206,7 +206,15 @@ qwen2.5:1.5b
 
 The goal of CodePulse AI is to make software development easier by combining automated code analysis, AI-powered assistance, and interactive project visualization in one platform.
 
+## 👨‍💻 Developer
 
+**Tejas Tagde**
+
+GitHub: [@tejas6533](https://github.com/tejas6533)
+
+Project Repository: [CodePulse AI](https://github.com/tejas6533/CodePulseAI)
+
+---
 
 ⭐ If you find this project interesting, consider giving it a star on GitHub.
 
