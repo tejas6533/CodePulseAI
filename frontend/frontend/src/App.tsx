@@ -6,10 +6,17 @@ import {
   Routes,
 } from "react-router-dom";
 
+// Public Pages
 import Home from "./pages/Home";
 import Register from "./pages/Register";
-import Dashboard from "./pages/Dashboard";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+
+// Components
 import ProtectedRoute from "./components/ProtectedRoute";
+
+// Protected Pages
+import Dashboard from "./pages/Dashboard";
 import Repositories from "./pages/Repositories";
 import ProjectAnalysis from "./pages/ProjectAnalysis";
 import ArchitectureVisualizer from "./pages/ArchitectureVisualizer";
@@ -18,12 +25,20 @@ import CodeQuality from "./pages/CodeQuality";
 import AICodeReview from "./pages/AICodeReview";
 import AICodeReviewHistory from "./pages/AICodeReviewHistory";
 
+
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Public Routes */}
-        <Route path="/" element={<Home />} />
+
+        {/* ================================================== */}
+        {/* PUBLIC ROUTES */}
+        {/* ================================================== */}
+
+        <Route
+          path="/"
+          element={<Home />}
+        />
 
         <Route
           path="/login"
@@ -35,8 +50,25 @@ function App() {
           element={<Register />}
         />
 
-        {/* Protected Routes */}
+        {/* Forgot Password */}
+        <Route
+          path="/forgot-password"
+          element={<ForgotPassword />}
+        />
+
+        {/* Reset Password */}
+        <Route
+          path="/reset-password/:uid/:token"
+          element={<ResetPassword />}
+        />
+
+
+        {/* ================================================== */}
+        {/* PROTECTED ROUTES */}
+        {/* ================================================== */}
+
         <Route element={<ProtectedRoute />}>
+
           <Route
             path="/dashboard"
             element={<Dashboard />}
@@ -83,13 +115,19 @@ function App() {
             path="/ai-code-review/history"
             element={<AICodeReviewHistory />}
           />
+
         </Route>
 
-        {/* Fallback Route */}
+
+        {/* ================================================== */}
+        {/* FALLBACK ROUTE */}
+        {/* ================================================== */}
+
         <Route
           path="*"
           element={<Navigate to="/" replace />}
         />
+
       </Routes>
     </BrowserRouter>
   );

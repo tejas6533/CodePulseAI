@@ -21,7 +21,7 @@ function Login() {
 
     try {
       const response = await api.post("/accounts/login/", {
-        username,
+        username: username.trim(),
         password,
       });
 
@@ -33,7 +33,7 @@ function Login() {
       setError(
         getApiErrorMessage(
           error,
-          "Login failed. Please check your username and password."
+          "Login failed. Please check your username/email and password."
         )
       );
     } finally {
@@ -45,23 +45,28 @@ function Login() {
     <div className="flex min-h-screen items-center justify-center bg-[#080b14] px-4">
       <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101522] p-8 shadow-2xl">
 
+        {/* Logo and Heading */}
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-blue-600">
             <BrainCircuit size={30} />
           </div>
 
-          <h1 className="text-2xl font-bold">Welcome Back</h1>
+          <h1 className="text-2xl font-bold text-white">
+            Welcome Back
+          </h1>
 
           <p className="mt-2 text-sm text-gray-400">
             Sign in to your CodePulse AI workspace
           </p>
         </div>
 
+        {/* Login Form */}
         <form onSubmit={handleLogin} className="space-y-5">
 
+          {/* Username or Email */}
           <div>
             <label className="mb-2 block text-sm text-gray-300">
-              Username
+              Username or Email
             </label>
 
             <div className="flex items-center gap-3 rounded-lg border border-white/10 bg-[#080b14] px-3">
@@ -71,14 +76,15 @@ function Login() {
                 type="text"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
-                placeholder="Enter username"
-                className="w-full bg-transparent py-3 text-sm outline-none"
+                placeholder="Enter username or email"
+                className="w-full bg-transparent py-3 text-sm text-white outline-none"
                 autoComplete="username"
                 required
               />
             </div>
           </div>
 
+          {/* Password */}
           <div>
             <label className="mb-2 block text-sm text-gray-300">
               Password
@@ -92,31 +98,35 @@ function Login() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="Enter password"
-                className="w-full bg-transparent py-3 text-sm outline-none"
+                className="w-full bg-transparent py-3 text-sm text-white outline-none"
                 autoComplete="current-password"
                 required
               />
             </div>
           </div>
 
+          {/* Error Message */}
           {error && (
             <p className="rounded-lg bg-red-500/10 p-3 text-sm text-red-400">
               {error}
             </p>
           )}
 
+          {/* Sign In Button */}
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-blue-600 py-3 font-semibold transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-lg bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? "Signing in..." : "Sign In"}
           </button>
 
         </form>
 
+        {/* Register Link */}
         <p className="mt-6 text-center text-sm text-gray-400">
           Don't have an account?{" "}
+
           <Link
             to="/register"
             className="font-semibold text-blue-400 hover:text-blue-300"

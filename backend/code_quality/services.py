@@ -13,9 +13,7 @@ SUPPORTED_EXTENSIONS = {
     ".py", ".ts", ".tsx", ".js", ".jsx",
     ".html", ".css", ".scss", ".json",
     ".yaml", ".yml", ".toml", ".md",
-    ".txt", ".sql", ".xml", ".cls",
-    ".trigger", ".page", ".component",
-    ".app", ".cmp",
+    ".txt", ".sql", ".xml",
 }
 
 IGNORED_DIRECTORIES = {

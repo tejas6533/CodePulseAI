@@ -14,9 +14,7 @@ SUPPORTED_EXTENSIONS = {
     ".py", ".ts", ".tsx", ".js", ".jsx",
     ".html", ".css", ".scss", ".json",
     ".yaml", ".yml", ".toml", ".md",
-    ".txt", ".sql", ".xml", ".cls",
-    ".trigger", ".page", ".component",
-    ".app", ".cmp",
+    ".txt", ".sql", ".xml",
 }
 
 IGNORED_DIRECTORIES = {
@@ -1747,12 +1745,6 @@ def get_code_language(file_path):
         ".md": "markdown",
         ".sql": "sql",
         ".xml": "xml",
-        ".cls": "apex",
-        ".trigger": "apex",
-        ".page": "html",
-        ".component": "html",
-        ".cmp": "html",
-        ".app": "html",
     }
 
     return languages.get(extension, "text")

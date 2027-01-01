@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
   ArrowRight,
@@ -19,6 +19,7 @@ import { getApiErrorMessage } from "../api/errors";
 
 function Home() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -32,7 +33,7 @@ function Home() {
 
     try {
       const response = await api.post("/accounts/login/", {
-        username,
+        username: username.trim(),
         password,
       });
 
@@ -304,10 +305,22 @@ function Home() {
               </p>
             </div>
 
+            {/* Password reset success message */}
+            {location.state?.passwordResetSuccess && (
+              <div
+                role="status"
+                className="mb-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-400"
+              >
+                Password reset successful! Please log in with your new password.
+              </div>
+            )}
+
             <form onSubmit={handleLogin} className="space-y-5">
+
+              {/* Username or Email */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-300">
-                  Username
+                  Username or Email
                 </label>
 
                 <div className="flex items-center rounded-xl border border-white/10 bg-[#090b19] px-4 transition duration-300 focus-within:border-violet-400/70 focus-within:ring-2 focus-within:ring-violet-500/10">
@@ -317,7 +330,7 @@ function Home() {
                     type="text"
                     value={username}
                     onChange={(event) => setUsername(event.target.value)}
-                    placeholder="Enter your username"
+                    placeholder="Enter your username or email"
                     required
                     autoComplete="username"
                     className="w-full bg-transparent px-3 py-4 text-sm text-white outline-none placeholder:text-gray-600"
@@ -325,6 +338,7 @@ function Home() {
                 </div>
               </div>
 
+              {/* Password */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-300">
                   Password
@@ -343,8 +357,19 @@ function Home() {
                     className="w-full bg-transparent px-3 py-4 text-sm text-white outline-none placeholder:text-gray-600"
                   />
                 </div>
+
+                {/* Forgot Password */}
+                <div className="mt-3 flex justify-end">
+                  <Link
+                    to="/forgot-password"
+                    className="text-sm font-medium text-cyan-400 transition hover:text-violet-300"
+                  >
+                    Forgot Password?
+                  </Link>
+                </div>
               </div>
 
+              {/* Login error */}
               {error && (
                 <p
                   role="alert"
@@ -354,6 +379,7 @@ function Home() {
                 </p>
               )}
 
+              {/* Login button */}
               <button
                 type="submit"
                 disabled={loading}
@@ -372,7 +398,9 @@ function Home() {
 
             <div className="my-7 flex items-center gap-3">
               <div className="h-px flex-1 bg-white/10" />
-              <span className="text-xs text-gray-600">NEW TO CODEPULSE?</span>
+              <span className="text-xs text-gray-600">
+                NEW TO CODEPULSE?
+              </span>
               <div className="h-px flex-1 bg-white/10" />
             </div>
 

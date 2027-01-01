@@ -43,6 +43,3 @@ db.sqlite3
 *.njsproj
 *.sln
 *.sw?
-
-# Project-specific
-.sf/
