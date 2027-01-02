@@ -215,7 +215,6 @@ GitHub: [@tejas6533](https://github.com/tejas6533)
 Project Repository: [CodePulse AI](https://github.com/tejas6533/CodePulseAI)
 
 ---
-
 ⭐ If you find this project interesting, consider giving it a star on GitHub.
 
 **CodePulse AI – Understand Your Code. Visualize Your Architecture. Improve Your Quality.**
